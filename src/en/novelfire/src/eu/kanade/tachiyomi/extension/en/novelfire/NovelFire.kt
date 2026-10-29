@@ -30,6 +30,7 @@ import keiyoushi.utils.SlugPath
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
+import keiyoushi.utils.setNameWithoutNumber
 import keiyoushi.utils.toJsonString
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.coroutines.delay
@@ -212,7 +213,30 @@ abstract class NovelFire :
     // links through absoluteUrl() too, or they'd 404 on the new domain.
     override fun getMangaUrl(manga: SManga): String = absoluteUrl(mangaPath.resolve(manga.url))
 
-    override fun getChapterUrl(chapter: SChapter): String = absoluteUrl(chapter.url)
+    override fun getChapterUrl(chapter: SChapter): String = absoluteUrl(chapterSitePath(chapter.url))
+
+    /**
+     * [SChapter.url] is "<novel slug>/<chapter number>" for /novel/<slug>/chapter-<n>. Chapters stored before
+     * that keep their full path, see [keepStoredUrls].
+     */
+    private fun compactChapterPath(path: String): String {
+        val trimmed = (path.toHttpUrlOrNull()?.encodedPath ?: path).trim('/')
+        val match = fullChapterPathRegex.matchEntire(trimmed) ?: return path
+        return "${match.groupValues[1]}/${match.groupValues[2]}"
+    }
+
+    private fun chapterSitePath(stored: String): String {
+        val match = compactChapterPathRegex.matchEntire(stored) ?: return stored
+        return "/novel/${match.groupValues[1]}/chapter-${match.groupValues[2]}"
+    }
+
+    // Reusing the stored url makes the app update existing chapters in place, keeping their history.
+    private fun keepStoredUrls(chapters: List<SChapter>, existing: List<SChapter>): List<SChapter> {
+        if (existing.isEmpty()) return chapters
+        val storedByCompact = existing.associateBy { compactChapterPath(it.url) }
+        chapters.forEach { chapter -> storedByCompact[chapter.url]?.let { chapter.url = it.url } }
+        return chapters
+    }
 
     override suspend fun fetchPageText(page: Page): String {
         val response = client.get(absoluteUrl(page.url), headers, Fetch.DOCUMENT)
@@ -220,7 +244,7 @@ abstract class NovelFire :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val path = absoluteUrl(chapter.url).toHttpUrl().encodedPath
+        val path = absoluteUrl(chapterSitePath(chapter.url)).toHttpUrl().encodedPath
         return listOf(Page(0, path))
     }
 
@@ -442,7 +466,11 @@ abstract class NovelFire :
         checkCloudflare(doc)
 
         val updatedManga = if (fetchDetails) mangaDetailsParse(doc) else manga
-        val updatedChapters = if (fetchChapters) fetchNovelFireChapterList(doc, response, chapters) else chapters
+        val updatedChapters = if (fetchChapters) {
+            keepStoredUrls(fetchNovelFireChapterList(doc, response, chapters), chapters)
+        } else {
+            chapters
+        }
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
@@ -502,12 +530,12 @@ abstract class NovelFire :
     // Chapter urls are /<novel>/chapter-<n> for n in 1..total, so the list can be built without
     // paging through the site; only already-stored chapters keep their real titles.
     private fun generateChapterList(novelPath: String, total: Int, existingChapters: List<SChapter>): List<SChapter> {
-        val existingByUrl = existingChapters.associateBy { it.url }
+        val existingByUrl = existingChapters.associateBy { compactChapterPath(it.url) }
         return (total downTo 1).map { n ->
-            val url = "/$novelPath/chapter-$n"
+            val url = compactChapterPath("/$novelPath/chapter-$n")
             existingByUrl[url] ?: SChapter.create().apply {
                 this.url = url
-                name = "Chapter $n"
+                name = ""
                 chapter_number = n.toFloat()
             }
         }
@@ -583,11 +611,11 @@ abstract class NovelFire :
         // Format: /novel/novel-name/chapter-number
         return ajaxResponse.data.mapIndexed { index, chapter ->
             SChapter.create().apply {
-                name = chapter.title
-                // Use chapter-number format as slug often leads to 404s
-                url = "/$novelPath/chapter-${chapter.nSort}"
-                date_upload = 0L
                 chapter_number = chapter.nSort.toFloat()
+                setNameWithoutNumber(chapter.title)
+                // Use chapter-number format as slug often leads to 404s
+                url = compactChapterPath("/$novelPath/chapter-${chapter.nSort}")
+                date_upload = 0L
             }
         }.sortedBy { it.chapter_number } // Sort chapters by number ascending
     }
@@ -627,8 +655,8 @@ abstract class NovelFire :
             )
             chapterUrl.takeIf { it.isNotEmpty() }?.let {
                 SChapter.create().apply {
-                    name = chapterName
-                    url = it.toNovelPath()
+                    setNameWithoutNumber(chapterName)
+                    url = compactChapterPath(it.toNovelPath())
                     date_upload = chapterDate
                     chapterNo?.let { no -> CHAPTER_NO_REGEX.find(no)?.value?.toFloatOrNull() }?.let { n -> chapter_number = n }
                 }
@@ -923,6 +951,8 @@ abstract class NovelFire :
     private class TagFilter(tags: List<TagTriState>) : Filter.Group<TagTriState>("Tags", tags)
 
     companion object {
+        private val fullChapterPathRegex = Regex("""novel/([^/]+)/chapter-(\d+)""")
+        private val compactChapterPathRegex = Regex("""([^/]+)/(\d+)""")
         private const val TAG = "NovelFire"
         private const val CHAPTERS_PER_PAGE = 100
         private const val MAX_RATE_LIMIT_RETRIES = 3
