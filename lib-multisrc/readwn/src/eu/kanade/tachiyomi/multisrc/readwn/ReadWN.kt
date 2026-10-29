@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.setNameWithoutNumber
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
 import okhttp3.Headers
@@ -251,8 +252,8 @@ abstract class ReadWN :
                     setUrlWithoutDomain(it.attr("abs:href"))
                     url = storedChapterUrl(url)
                 }
-                name = element.selectFirst("a .chapter-title")?.text() ?: "Chapter ${index + 1}"
                 chapter_number = (index + 1).toFloat()
+                setNameWithoutNumber(element.selectFirst("a .chapter-title")?.text().orEmpty())
 
                 // Parse release time
                 val releaseTime = element.selectFirst("a .chapter-update")?.text()
@@ -272,7 +273,7 @@ abstract class ReadWN :
                 chapters.add(
                     SChapter.create().apply {
                         url = storedChapterUrl(novelPath.replace(".html", "_$i.html"))
-                        name = "Chapter $i"
+                        name = ""
                         chapter_number = i.toFloat()
                     },
                 )
