@@ -15,6 +15,7 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.setNameWithoutNumber
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.Request
@@ -171,10 +172,6 @@ abstract class FUCKNOVELPIA :
                 ?: link.text().replace(Regex("[^0-9]"), "").toIntOrNull()
                 ?: chapters.size + 1
 
-            // Get chapter title/name
-            val chapterName = link.text() ?: "Chapter $chapterNum"
-
-            // Get chapter URL
             val chapterUrl = link.attr("href").let { href ->
                 when {
                     href.startsWith("http") -> href.replace(baseUrl, "")
@@ -185,9 +182,9 @@ abstract class FUCKNOVELPIA :
 
             chapters.add(
                 SChapter.create().apply {
-                    url = chapterUrl
-                    name = chapterName
+                    url = chapterPathRegex.find(chapterUrl)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: chapterUrl
                     chapter_number = chapterNum.toFloat()
+                    setNameWithoutNumber(link.text())
 
                     // Try to get date if available
                     item.selectFirst("span.date, time")?.text()?.let { dateStr ->
@@ -201,6 +198,15 @@ abstract class FUCKNOVELPIA :
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
+
+    override fun getChapterUrl(chapter: SChapter): String = chapterAbsoluteUrl(chapter.url)
+
+    /** [SChapter.url] is stored as `<hash>/<ch>`; older entries keep the full `/chapter.php?...` path. */
+    private fun chapterAbsoluteUrl(url: String): String = when {
+        url.startsWith("http") -> url
+        url.contains("chapter.php") -> baseUrl + "/" + url.removePrefix("/")
+        else -> url.split("/", limit = 2).let { (hash, ch) -> "$baseUrl/chapter.php?hash=$hash&ch=$ch" }
+    }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val path = url.encodedPath
@@ -216,8 +222,7 @@ abstract class FUCKNOVELPIA :
 
     // ======================== Page Text (Novel) ========================
     override suspend fun fetchPageText(page: Page): String {
-        val url = if (page.url.startsWith("http")) page.url else baseUrl + page.url
-        val response = client.get(url, headers, Fetch.DOCUMENT)
+        val response = client.get(chapterAbsoluteUrl(page.url), headers, Fetch.DOCUMENT)
         val document = response.asJsoup()
 
         // Try multiple content selectors (adjust based on actual site structure)
@@ -300,6 +305,8 @@ abstract class FUCKNOVELPIA :
             }
         }
     }
+
+    private val chapterPathRegex = Regex("""chapter\.php\?hash=([0-9a-f]+)&ch=(\w+)""")
 
     private fun extractCoverUrl(style: String): String? {
         val match = Regex("""url\(['"]?([^)'"]+)['"]?\)""").find(style)
