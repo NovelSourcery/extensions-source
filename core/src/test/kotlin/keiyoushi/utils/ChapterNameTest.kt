@@ -43,4 +43,24 @@ class ChapterNameTest {
     fun `decimal and unicode colon`() {
         assertEquals(10.5f to "Interlude", splitChapterNumber("Chapter 10.5：Interlude"))
     }
+
+    @Test
+    fun `repeated number that starts the title is kept`() {
+        assertEquals(7f to "7 Deadly Sins", splitChapterNumber("Chapter 7: 7 Deadly Sins"))
+    }
+
+    @Test
+    fun `range keeps its second number`() {
+        assertEquals(1f to "5", splitChapterNumber("Chapter 1-5"))
+    }
+
+    @Test
+    fun `name stays whole when the source number differs`() {
+        assertEquals("Chapter 85 Fan Xian" to 84f, nameWithoutNumber("Chapter 85 Fan Xian", 84f))
+    }
+
+    @Test
+    fun `unset number is filled from the name`() {
+        assertEquals("Rain" to 3f, nameWithoutNumber("Chapter 3 - Rain", -1f))
+    }
 }

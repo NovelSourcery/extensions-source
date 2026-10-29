@@ -24,23 +24,30 @@ private val leadingChapterNumberRegex =
         RegexOption.IGNORE_CASE,
     )
 
-private val leadingNumberRegex = Regex("""^\s*(\d+(?:\.\d+)?)(?:\s*[:：.\-–—)]+\s*|\s+|$)""")
+private val leadingNumberRegex = Regex("""^\s*(\d+(?:\.\d+)?)(?:\s*[:：.\-–—)]+\s*|$)""")
 
 /**
  * Sets [SChapter.name] to [rawName] without its leading "Chapter N" style prefix, and [SChapter.chapter_number]
- * from that prefix when it is not set yet. See [splitChapterNumber].
+ * from that prefix when it is not set yet. The name stays whole when the source already set a different number,
+ * since the app would show that number instead. See [splitChapterNumber].
  */
 fun SChapter.setNameWithoutNumber(rawName: String) {
-    val (number, title) = splitChapterNumber(rawName)
+    val (title, number) = nameWithoutNumber(rawName, chapter_number)
     name = title
-    if (chapter_number < 0f && number != null) chapter_number = number
+    chapter_number = number
+}
+
+internal fun nameWithoutNumber(rawName: String, chapterNumber: Float): Pair<String, Float> {
+    val (number, title) = splitChapterNumber(rawName)
+    if (number == null || (chapterNumber >= 0f && chapterNumber != number)) return rawName.trim() to chapterNumber
+    return title to number
 }
 
 /**
  * Splits a leading "Chapter N" style prefix off [rawName], returning its number and the remaining title. A name
  * that was only the prefix leaves an empty title; the app shows "Chapter N" for it. A repeated number
- * ("Chapter 1: 1. Prologue") is dropped too. Volume, book and arc prefixes are kept since the chapter number
- * carries no volume.
+ * ("Chapter 1: 1. Prologue") is dropped too, but only when punctuation follows it, so "Chapter 7: 7 Days" keeps
+ * its title. Volume, book and arc prefixes are kept since the chapter number carries no volume.
  */
 fun splitChapterNumber(rawName: String): Pair<Float?, String> {
     val match = leadingChapterNumberRegex.find(rawName) ?: return null to rawName.trim()
