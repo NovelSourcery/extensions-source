@@ -114,7 +114,7 @@ abstract class FUCKNOVELPIA :
         val document = client.get(detailsRequest.url, detailsRequest.headers, Fetch.DOCUMENT).asJsoup()
 
         val updatedManga = if (fetchDetails) parseMangaDetails(document) else manga
-        val updatedChapters = if (fetchChapters) parseChapterList(document) else chapters
+        val updatedChapters = if (fetchChapters) keepStoredUrls(parseChapterList(document), chapters) else chapters
 
         return SMangaUpdate(updatedManga, updatedChapters)
     }
@@ -195,6 +195,16 @@ abstract class FUCKNOVELPIA :
         }
 
         return chapters.reversed()
+    }
+
+    // Reusing the stored url makes the app update existing chapters in place, keeping their history.
+    private fun keepStoredUrls(chapters: List<SChapter>, existing: List<SChapter>): List<SChapter> {
+        if (existing.isEmpty()) return chapters
+        val storedByShort = existing.associateBy { stored ->
+            chapterPathRegex.find(stored.url)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: stored.url
+        }
+        chapters.forEach { chapter -> storedByShort[chapter.url]?.let { chapter.url = it.url } }
+        return chapters
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
