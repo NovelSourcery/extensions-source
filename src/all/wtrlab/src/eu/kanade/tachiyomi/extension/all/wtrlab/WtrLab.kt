@@ -29,6 +29,7 @@ import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
+import keiyoushi.utils.setNameWithoutNumber
 import keiyoushi.utils.toJsonRequestBody
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -291,7 +292,7 @@ abstract class WtrLab :
     }
 
     override suspend fun fetchPageText(page: Page): String {
-        val urlPath = page.url.removePrefix(baseUrl).removePrefix("/")
+        val urlPath = chapterSitePath(page.url.removePrefix(baseUrl)).removePrefix("/")
         val match = Regex("""(?:serie-|novel/)(\d+)/(?:[^/]+/)?chapter-(\d+)""").find(urlPath)
             ?: throw Exception("Invalid chapter URL format: ${page.url}")
 
@@ -839,7 +840,11 @@ abstract class WtrLab :
         } else {
             null
         }
-        val chaptersDeferred = if (fetchChapters) async { fetchChapterListInternal(manga, chapters) } else null
+        val chaptersDeferred = if (fetchChapters) {
+            async { keepStoredUrls(fetchChapterListInternal(manga, chapters), chapters) }
+        } else {
+            null
+        }
 
         SMangaUpdate(
             manga = detailsDeferred?.await() ?: manga,
@@ -927,9 +932,9 @@ abstract class WtrLab :
 
                     allChapters.add(
                         SChapter.create().apply {
-                            name = title
-                            url = "/$lang/novel/$rawId/chapter-$order"
                             chapter_number = order.toFloat()
+                            setNameWithoutNumber(title)
+                            url = "$rawId/$order"
                             date_upload = parseDate(updatedAt)
                         },
                     )
@@ -958,7 +963,28 @@ abstract class WtrLab :
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         // fetchPageText will parse the URL to extract rawId and chapterNo
-        return listOf(Page(0, "$baseUrl${chapter.url}", null))
+        return listOf(Page(0, "$baseUrl${chapterSitePath(chapter.url)}", null))
+    }
+
+    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl${chapterSitePath(chapter.url)}"
+
+    /**
+     * [SChapter.url] is "<raw id>/<chapter number>". Chapters stored before that keep their full
+     * /<lang>/novel/<raw id>/chapter-<n> path, see [keepStoredUrls].
+     */
+    private fun chapterSitePath(stored: String): String {
+        val match = compactChapterRegex.matchEntire(stored) ?: return stored
+        return "/$lang/novel/${match.groupValues[1]}/chapter-${match.groupValues[2]}"
+    }
+
+    // Reusing the stored url makes the app update existing chapters in place, keeping their history.
+    private fun keepStoredUrls(chapters: List<SChapter>, existing: List<SChapter>): List<SChapter> {
+        if (existing.isEmpty()) return chapters
+        val storedByCompact = existing.associateBy { stored ->
+            fullChapterRegex.find(stored.url)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: stored.url
+        }
+        chapters.forEach { chapter -> storedByCompact[chapter.url]?.let { chapter.url = it.url } }
+        return chapters
     }
 
     private fun getTranslationMode() = preferences.getString(TRANSLATION_MODE_KEY, "ai") ?: "ai"
@@ -1384,6 +1410,8 @@ abstract class WtrLab :
     )
 
     companion object {
+        private val compactChapterRegex = Regex("""(\d+)/(\d+)""")
+        private val fullChapterRegex = Regex("""(?:serie-|novel/)(\d+)/(?:[^/]+/)?chapter-(\d+)""")
         private const val TAG = "WtrLab"
         private const val CHAPTER_BATCH = 250
         private const val MAX_BUILD_ID_RETRIES = 3
