@@ -15,14 +15,19 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.runWebView
 import keiyoushi.utils.setNameWithoutNumber
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class FUCKNOVELPIA :
@@ -231,14 +236,33 @@ abstract class FUCKNOVELPIA :
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
 
     // ======================== Page Text (Novel) ========================
-    override suspend fun fetchPageText(page: Page): String {
-        val response = client.get(chapterAbsoluteUrl(page.url), headers, Fetch.DOCUMENT)
-        val document = response.asJsoup()
+    // Chapter pages sit behind a Cloudflare managed challenge. Going through the app's
+    // CloudflareInterceptor loops forever (the clearance it gets is rejected on the retry), so
+    // chapters skip it and, when challenged, are read from a WebView that solves the challenge
+    // natively like a regular browser.
+    private val chapterClient: OkHttpClient by lazy {
+        client.newBuilder().apply {
+            interceptors().removeAll { it.javaClass.simpleName == "CloudflareInterceptor" }
+        }.build()
+    }
 
-        // Try multiple content selectors (adjust based on actual site structure)
-        val contentContainer = document.selectFirst(
-            "div.reader, div.chapter-content, div.content, div.chapter-body",
-        ) ?: return ""
+    override suspend fun fetchPageText(page: Page): String {
+        val url = chapterAbsoluteUrl(page.url)
+        val response = chapterClient.get(url, headers, Fetch.DOCUMENT, ensureSuccess = false)
+        val html = when {
+            response.isSuccessful -> response.body.string()
+            response.code == 403 && response.header("cf-mitigated").equals("challenge", ignoreCase = true) -> {
+                response.close()
+                fetchChapterHtmlViaWebView(url)
+            }
+            else -> {
+                response.close()
+                throw Exception("HTTP error ${response.code}")
+            }
+        }
+        val document = Jsoup.parse(html, url)
+
+        val contentContainer = document.selectFirst(CONTENT_SELECTOR) ?: return ""
 
         // Remove unwanted elements that are not part of the novel content
         contentContainer.select(
@@ -260,6 +284,18 @@ abstract class FUCKNOVELPIA :
         // Return the cleaned inner HTML (preserves all tags, including images)
         return contentContainer.html()
     }
+
+    private suspend fun fetchChapterHtmlViaWebView(url: String): String = runCatching {
+        runWebView<String>(timeout = 60.seconds) {
+            blockImages = true
+            poll(1.seconds) {
+                evaluateJs("document.querySelector('$CONTENT_SELECTOR') ? document.documentElement.outerHTML : null") { result ->
+                    if (result != "null") resolve(result.parseAs<String>())
+                }
+            }
+            loadUrl(url)
+        }
+    }.getOrElse { throw Exception("Couldn't pass the Cloudflare check. Open the chapter in WebView, then retry.") }
 
     // ======================== Filters ========================
 
@@ -341,6 +377,10 @@ abstract class FUCKNOVELPIA :
     private fun hasNextPage(document: Document): Boolean {
         val currentPage = document.selectFirst("div.pagination a.active")?.text()?.toIntOrNull() ?: 1
         return currentPage < cachedTotalPages
+    }
+
+    companion object {
+        private const val CONTENT_SELECTOR = "div.reader, div.chapter-content, div.content, div.chapter-body"
     }
 
     private fun parseDate(dateStr: String): Long {
