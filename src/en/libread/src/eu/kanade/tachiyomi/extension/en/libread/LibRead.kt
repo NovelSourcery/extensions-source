@@ -68,12 +68,9 @@ abstract class LibRead : ReadNovelFull() {
         }
     }
 
-    override fun popularMangaNextPageSelector() = "li.next:not(.disabled), ul.pagination li.active + li a, div.pages a[href], div.pages ul li a[href]"
-
-    override fun buildLatestUpdatesRequest(page: Int): Request = okhttp3.Request.Builder()
-        .url("$baseUrl/$latestPage?page=$page")
-        .headers(headers)
-        .build()
+    // div.pages always carries first/last links; only a real link right after the current page
+    // (the >> past the last page is javascript:void(0)) means there's a next page.
+    override fun popularMangaNextPageSelector() = "div.pages strong + a[href^=/]"
 
     override fun latestUpdatesSelector() = "div.ul-list1 div.li, ul.ul-list2 li"
 

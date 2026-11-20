@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "LibRead"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.SAFE
     theme = "readnovelfull"
 
