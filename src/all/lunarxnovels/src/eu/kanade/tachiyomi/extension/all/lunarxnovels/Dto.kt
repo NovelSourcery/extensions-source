@@ -22,11 +22,6 @@ class SearchResponse(
 )
 
 @Serializable
-class RecentResponse(
-    val data: List<NovelDto> = emptyList(),
-)
-
-@Serializable
 class TitleResponse(
     val novel: NovelDto,
 )

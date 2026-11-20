@@ -53,13 +53,15 @@ abstract class LunarXNovels :
 
     override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
+    // recently-updated ignores page entirely; recent-uploads (the site's "Latest" grid) paginates.
     override suspend fun getLatestUpdates(page: Int): MangasPage {
-        val url = "$API_URL/api/novels/recently-updated".toHttpUrl().newBuilder()
-            .addQueryParameter("page", page.toString())
-            .addQueryParameter("limit", PAGE_SIZE.toString())
-            .build()
-        val novels = client.get(url, Fetch.XHR).parseAs<RecentResponse>().data
-        return MangasPage(novels.map { it.toSManga() }, novels.size == PAGE_SIZE)
+        val url = "$API_URL/api/novels/recent-uploads".toHttpUrl().newBuilder().apply {
+            addQueryParameter("page", page.toString())
+            addQueryParameter("limit", PAGE_SIZE.toString())
+            if (lang != "all") addQueryParameter("language", lang)
+        }.build()
+        val result = client.get(url, Fetch.XHR).parseAs<SearchResponse>()
+        return MangasPage(result.novels.map { it.toSManga() }, result.page < result.totalPages)
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
