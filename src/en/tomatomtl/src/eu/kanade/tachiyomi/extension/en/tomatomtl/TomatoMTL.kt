@@ -22,9 +22,13 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferences
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.toJsonRequestBody
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -50,11 +54,35 @@ import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import uy.kohesive.injekt.api.get
+import java.io.IOException
 import java.net.URLDecoder
 import java.net.URLEncoder
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+
+@Serializable
+class GardenSiteDto(
+    val id: String,
+    val name: String,
+    val search: Boolean = false,
+    val tabs: List<String> = emptyList(),
+    val genres: List<String> = emptyList(),
+)
+
+@Serializable
+class FanqieTagDto(
+    val id: String,
+    val name: String,
+)
+
+@Serializable
+class FilterDataDto(
+    val sites: List<GardenSiteDto> = emptyList(),
+    val theme: List<FanqieTagDto> = emptyList(),
+    val roles: List<FanqieTagDto> = emptyList(),
+    val plot: List<FanqieTagDto> = emptyList(),
+)
 
 @Serializable
 class SourceItem(
@@ -120,6 +148,25 @@ abstract class TomatoMTL :
     // Anubis only challenges browser-like user agents.
     override fun Headers.Builder.configureHeaders(): Headers.Builder = set("User-Agent", USER_AGENT)
 
+    @Volatile private var gardenTokenValue: String? = null
+
+    @Volatile private var gardenTokenExpiry = 0L
+
+    // The garden API takes a short-lived token that the site hands out for the logged-in PHP session.
+    private fun gardenToken(refresh: Boolean): String = synchronized(this) {
+        val cached = gardenTokenValue
+        if (!refresh && cached != null && System.currentTimeMillis() < gardenTokenExpiry) return cached
+        val body = client.newCall(GET("$baseUrl/api/garden-token.php", headers)).execute().use { it.body.string() }
+        val result = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+        val token = result?.get("token")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { result["success"]?.jsonPrimitive?.booleanOrNull == true }
+            ?: throw IOException("Log in to TomatoMTL in WebView to use the Garden sources")
+        val lifetime = result["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 900L
+        gardenTokenValue = token
+        gardenTokenExpiry = System.currentTimeMillis() + (lifetime - 60).coerceAtLeast(60) * 1000
+        token
+    }
+
     // API bases
     private val apiBase = "https://tomato-api.tomatomtl.com"
     private val gardenApiBase = "https://tomato-garden-api.tomatomtl.com/api"
@@ -132,7 +179,14 @@ abstract class TomatoMTL :
     private var lastGardenPageLinks: Set<String> = emptySet()
 
     // Append machine translation cookies without bypassing the default WebView CookieJar
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addNetworkInterceptor { chain ->
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor { chain ->
+        val request = chain.request()
+        if (request.url.host != GARDEN_HOST) return@addInterceptor chain.proceed(request)
+        val response = chain.proceed(request.newBuilder().header("X-Garden-Token", gardenToken(refresh = false)).build())
+        if (response.code != 401) return@addInterceptor response
+        response.close()
+        chain.proceed(request.newBuilder().header("X-Garden-Token", gardenToken(refresh = true)).build())
+    }.addNetworkInterceptor { chain ->
         val request = chain.request()
         val originalCookies = request.header("Cookie") ?: ""
         val translationMode = getTranslationMode()
@@ -294,27 +348,58 @@ abstract class TomatoMTL :
 
     // ======================== Search ========================
 
-    private suspend fun performSearchMangaRequest(page: Int, query: String, filters: FilterList): Response {
-        val offset = (page - 1) * 20
-
-        val sourceFilter = filters.find { it is SourceFilter } as? SourceFilter
-        val selectedSource = sourceFilter?.toUriPart()
-
-        if (!selectedSource.isNullOrEmpty()) {
-            // Garden source search or browse
-            if (query.isNotEmpty()) {
-                val searchUrl = "$gardenApiBase/source/$selectedSource/search?keyword=${URLEncoder.encode(query, "UTF-8")}&page=$page"
-                return client.get(searchUrl, headers, Fetch.DOCUMENT)
-            } else {
-                // Browse garden source home (first tab by default)
-                val homeUrl = "$gardenApiBase/source/$selectedSource/home/0?page=$page"
-                return client.get(homeUrl, headers, Fetch.DOCUMENT)
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        if (query.isNotBlank()) return searchTargets(page, query.trim(), filters)
+        val browse = filters.firstInstanceOrNull<BrowseFilter>()?.selected() ?: BROWSE_LIBRARY
+        return when (browse) {
+            BROWSE_LIBRARY -> parseSearchMangaResponse(libraryBrowseRequest(page, filters))
+            BROWSE_FANQIE -> parseCategoriesV1bResponse(client.get(fanqieExplorerUrl(page, filters), headers, Fetch.XHR).body.string())
+            else -> {
+                val path = filters.filterIsInstance<GardenListFilter>().firstOrNull { it.siteId == browse }?.selected() ?: "home/0"
+                parseSearchMangaResponse(client.get("$gardenApiBase/source/$browse/$path?page=$page", headers, Fetch.XHR, ensureSuccess = false))
             }
         }
+    }
 
+    // Runs the query on every ticked source at once and merges what comes back.
+    private suspend fun searchTargets(page: Int, query: String, filters: FilterList): MangasPage {
+        val targets = filters.firstInstanceOrNull<SearchTargetsFilter>()?.selected()?.ifEmpty { null } ?: listOf(SEARCH_LIBRARY)
+        val pages = coroutineScope {
+            targets.map { target ->
+                async {
+                    runCatching {
+                        if (target == SEARCH_LIBRARY) {
+                            parseSearchMangaResponse(librarySearchRequest(page, query, filters))
+                        } else {
+                            val url = "$gardenApiBase/source/$target/search?keyword=${URLEncoder.encode(query, "UTF-8")}&page=$page"
+                            parseSearchMangaResponse(client.get(url, headers, Fetch.XHR, ensureSuccess = false))
+                        }
+                    }.onFailure { Log.e("TomatoMTL", "Search on $target failed: ${it.message}") }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+        }
+        if (pages.isEmpty()) throw Exception("Search failed on every selected source")
+        return MangasPage(pages.flatMap { it.mangas }.distinctBy { it.url }, pages.any { it.hasNextPage })
+    }
+
+    private fun fanqieExplorerUrl(page: Int, filters: FilterList): String {
+        val category = listOf(
+            filters.firstInstanceOrNull<FanqieThemeFilter>(),
+            filters.firstInstanceOrNull<FanqieRolesFilter>(),
+            filters.firstInstanceOrNull<FanqiePlotFilter>(),
+        ).firstNotNullOfOrNull { it?.toUriPart()?.takeIf { id -> id != "-1" } } ?: "-1"
+        return "$baseUrl/fanqie-explorer?ajax=1&page_index=${page - 1}&page_count=18" +
+            "&gender=${filters.firstInstanceOrNull<FanqieGenderFilter>()?.toUriPart() ?: "-1"}" +
+            "&creation_status=${filters.firstInstanceOrNull<FanqieStatusFilter>()?.toUriPart() ?: "-1"}" +
+            "&word_count=${filters.firstInstanceOrNull<FanqieWordCountFilter>()?.toUriPart() ?: "-1"}" +
+            "&sort=${filters.firstInstanceOrNull<FanqieSortFilter>()?.toUriPart() ?: "0"}" +
+            "&category_id=$category"
+    }
+
+    private suspend fun libraryBrowseRequest(page: Int, filters: FilterList): Response {
         val categoryFilter = filters.find { it is CategoryFilter } as? CategoryFilter
 
-        if (categoryFilter != null && categoryFilter.state > 0 && query.isEmpty()) {
+        if (categoryFilter != null && categoryFilter.state > 0) {
             val genderFilter = filters.find { it is GenderFilter } as? GenderFilter
             val creationStatusFilter =
                 filters.find { it is CreationStatusFilter } as? CreationStatusFilter
@@ -331,7 +416,6 @@ abstract class TomatoMTL :
             // Direct API endpoint categories_v1b.php uses limit=18, so offset must be based on 18
             val catOffset = (page - 1) * 18
 
-            // Use the direct API endpoint categories_v1b.php (unencrypted JSON response)
             val url = "$baseUrl/api/categories_v1b.php?" +
                 "category_id=$categoryId&" +
                 "gender=$gender&" +
@@ -346,15 +430,13 @@ abstract class TomatoMTL :
             return client.get(url, headers, Fetch.DOCUMENT)
         }
 
-        // search-proxy.php requires a non-empty query; with no query/category/source, show recent
-        if (query.isBlank()) {
-            return client.get("$baseUrl/api/garden-stats.php?action=recent&period=all&page=$page&page_size=20", headers, Fetch.XHR)
-        }
+        return client.get("$baseUrl/api/garden-stats.php?action=recent&period=all&page=$page&page_size=20", headers, Fetch.XHR)
+    }
 
-        // Regular search using search-proxy.php
+    private suspend fun librarySearchRequest(page: Int, query: String, filters: FilterList): Response {
         val bodyJson = SearchProxyRequestDto(
             query = query,
-            offset = offset,
+            offset = (page - 1) * 20,
             updateStatus = (filters.filterIsInstance<SearchStatusFilter>().firstOrNull()?.takeIf { it.state > 0 })?.toUriPart(),
             wordCount = (filters.filterIsInstance<SearchWordCountFilter>().firstOrNull()?.takeIf { it.state > 0 })?.toUriPart(),
             sortOrder = (filters.filterIsInstance<SearchSortFilter>().firstOrNull()?.takeIf { it.state > 0 })?.toUriPart(),
@@ -362,8 +444,6 @@ abstract class TomatoMTL :
 
         return client.post("$baseUrl/api/search-proxy.php", headers, Fetch.XHR, bodyJson.toJsonRequestBody(json))
     }
-
-    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseSearchMangaResponse(performSearchMangaRequest(page, query, filters))
 
     private suspend fun parseSearchMangaResponse(response: Response): MangasPage {
         val responseBody = response.body.string()
@@ -1973,8 +2053,6 @@ abstract class TomatoMTL :
     private fun getTranslationMode(): String = preferences.getString(TRANSLATION_MODE_KEY, "bing") ?: "bing"
     private fun getLongcatApiKey(): String = preferences.getString(LONGCAT_API_KEY, "ak_23m7QG2Hh2lb1jD4053bV6Qf4NF7c") ?: "ak_23m7QG2Hh2lb1jD4053bV6Qf4NF7c"
 
-    private fun shouldCacheSources(): Boolean = preferences.getBoolean(CACHE_SOURCES_KEY, true)
-
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         ListPreference(screen.context).apply {
             key = TRANSLATION_MODE_KEY
@@ -2000,14 +2078,6 @@ abstract class TomatoMTL :
             setDefaultValue(true)
         }.also(screen::addPreference)
 
-        SwitchPreferenceCompat(screen.context).apply {
-            key = CACHE_SOURCES_KEY
-            title = "Cache Sources List"
-            summary = "When enabled, caches the garden sources list. " +
-                "Disable to always fetch fresh data."
-            setDefaultValue(true)
-        }.also(screen::addPreference)
-
         androidx.preference.EditTextPreference(screen.context).apply {
             key = LONGCAT_API_KEY
             title = "LongCat API Key"
@@ -2018,16 +2088,109 @@ abstract class TomatoMTL :
 
     // ======================== Filters ========================
 
+    override val supportsFilterFetching = true
+
+    override suspend fun fetchFilterData(): JsonElement {
+        val sites = runCatching { fetchGardenSites() }
+            .onFailure { Log.e("TomatoMTL", "Garden sites unavailable: ${it.message}") }
+            .getOrDefault(emptyList())
+        val tags = runCatching { fetchFanqieTags() }.getOrDefault(emptyMap())
+        return FilterDataDto(
+            sites = sites,
+            theme = tags["Theme"].orEmpty(),
+            roles = tags["Roles"].orEmpty(),
+            plot = tags["Plot"].orEmpty(),
+        ).toJsonElement()
+    }
+
+    private suspend fun gardenData(path: String): JsonElement? {
+        val body = client.get("$gardenApiBase$path", headers, Fetch.XHR, ensureSuccess = false).body.string()
+        val envelope = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+        val iv = envelope["iv"]?.jsonPrimitive?.contentOrNull ?: return null
+        val enc = envelope["enc"]?.jsonPrimitive?.contentOrNull ?: return null
+        val result = runCatching { json.parseToJsonElement(decryptContent(iv, enc)).jsonObject }.getOrNull() ?: return null
+        if (result["success"]?.jsonPrimitive?.booleanOrNull != true) return null
+        return result["data"]
+    }
+
+    private suspend fun fetchGardenSites(): List<GardenSiteDto> {
+        val items = (gardenData("/sources") as? JsonArray)?.map { it.jsonObject } ?: return emptyList()
+        val cache = items.mapNotNull { item ->
+            val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            SourceItem(
+                id,
+                item["name"]?.jsonPrimitive?.contentOrNull ?: id,
+                item["base_url"]?.jsonPrimitive?.contentOrNull ?: "",
+                item["regexp"]?.jsonPrimitive?.contentOrNull ?: "",
+            )
+        }
+        preferences.edit().putString(SOURCES_CACHE_KEY, json.encodeToString(cache)).apply()
+        return coroutineScope {
+            items.mapNotNull { item ->
+                val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                async {
+                    GardenSiteDto(
+                        id = id,
+                        name = item["name"]?.jsonPrimitive?.contentOrNull ?: id,
+                        search = item["supports_search"]?.jsonPrimitive?.booleanOrNull == true,
+                        tabs = gardenTitles("/source/$id/home"),
+                        genres = gardenTitles("/source/$id/genres"),
+                    )
+                }
+            }.awaitAll()
+        }
+    }
+
+    private suspend fun gardenTitles(path: String): List<String> = runCatching { gardenData(path) as? JsonArray }.getOrNull().orEmpty()
+        .mapNotNull { it.jsonObject["title"]?.jsonPrimitive?.contentOrNull }
+
+    // The Fanqie explorer's category ids live in a static script as a JSON object literal.
+    private suspend fun fetchFanqieTags(): Map<String, List<FanqieTagDto>> {
+        val script = client.get("$baseUrl/assets/js/novel_tags_3.js", headers, Fetch.SCRIPT).body.string()
+        val all = json.parseToJsonElement(script.substring(script.indexOf('{'), script.lastIndexOf('}') + 1))
+            .jsonObject["All"]?.jsonObject ?: return emptyMap()
+        return all.mapValues { (_, group) ->
+            group.jsonObject.map { (id, tag) ->
+                val obj = tag.jsonObject
+                val en = obj["en"]?.jsonPrimitive?.contentOrNull
+                val zh = obj["name"]?.jsonPrimitive?.contentOrNull
+                FanqieTagDto(id, listOfNotNull(en, zh?.let { "($it)" }).joinToString(" ").ifEmpty { id })
+            }.sortedBy { it.name }
+        }
+    }
+
     override fun getFilterList(data: JsonElement?): FilterList {
+        val filterData = data?.let { runCatching { it.parseAs<FilterDataDto>() }.getOrNull() } ?: FilterDataDto()
+        val sites = filterData.sites
         val filters = mutableListOf<Filter<*>>()
 
-        filters.add(Filter.Header("Search Filters (for keyword search)"))
+        filters.add(Filter.Header("Search: the text query runs on every ticked source"))
+        filters.add(
+            SearchTargetsFilter(
+                listOf(TargetCheckBox("TomatoMTL library", SEARCH_LIBRARY, true)) +
+                    sites.filter { it.search }.map { TargetCheckBox(it.name, it.id, false) },
+            ),
+        )
         filters.add(SearchStatusFilter())
         filters.add(SearchWordCountFilter())
         filters.add(SearchSortFilter())
 
         filters.add(Filter.Separator())
-        filters.add(Filter.Header("Category Browse (leave search empty)"))
+        filters.add(Filter.Header("Browse: used when the search box is empty"))
+        filters.add(
+            BrowseFilter(
+                listOf(
+                    Pair("TomatoMTL library", BROWSE_LIBRARY),
+                    Pair("Fanqie explorer", BROWSE_FANQIE),
+                ) + sites.map { Pair("Garden: ${it.name}", it.id) },
+            ),
+        )
+        if (sites.isEmpty()) {
+            filters.add(Filter.Header("Log in to TomatoMTL in WebView, then reset to load the Garden sites"))
+        }
+
+        filters.add(Filter.Separator())
+        filters.add(Filter.Header("TomatoMTL library"))
         filters.add(CategoryFilter(getCategories()))
         filters.add(GenderFilter())
         filters.add(CreationStatusFilter())
@@ -2035,29 +2198,22 @@ abstract class TomatoMTL :
         filters.add(SortFilterCategory())
 
         filters.add(Filter.Separator())
-        filters.add(Filter.Header("Garden Source Browse"))
+        filters.add(Filter.Header("Fanqie explorer (the first category set wins)"))
+        filters.add(FanqieGenderFilter())
+        filters.add(FanqieStatusFilter())
+        filters.add(FanqieWordCountFilter())
+        filters.add(FanqieSortFilter())
+        filters.add(FanqieThemeFilter(filterData.theme))
+        filters.add(FanqieRolesFilter(filterData.roles))
+        filters.add(FanqiePlotFilter(filterData.plot))
 
-        val sources = getSources()
-        if (sources.isNotEmpty()) {
-            filters.add(SourceFilter(sources))
-        } else {
-            filters.add(Filter.Header("(Sources loading... refresh filters)"))
-            // Trigger background refresh
-            if (shouldCacheSources()) {
-                Thread { refreshSources() }.start()
-            }
+        sites.filter { it.tabs.isNotEmpty() || it.genres.isNotEmpty() }.forEach { site ->
+            filters.add(Filter.Separator())
+            filters.add(Filter.Header("Garden: ${site.name}"))
+            filters.add(GardenListFilter(site))
         }
 
         return FilterList(filters)
-    }
-
-    private fun getSources(): List<Pair<String, String>> {
-        val cached = preferences.getString(SOURCES_CACHE_KEY, null) ?: return emptyList()
-        return try {
-            json.decodeFromString<List<SourceItem>>(cached).map { Pair(it.id, it.name) }
-        } catch (e: Exception) {
-            emptyList()
-        }
     }
 
     /**
@@ -2222,10 +2378,13 @@ abstract class TomatoMTL :
     companion object {
         private const val TRANSLATION_MODE_KEY = "translationMode"
         private const val STRIP_TITLE_ID_KEY = "stripTitleId"
-        private const val CACHE_SOURCES_KEY = "cacheSources"
         private const val SOURCES_CACHE_KEY = "sourcesCache"
         private const val LONGCAT_API_KEY = "longcatApiKey"
         private const val USER_AGENT = "Tsundoku"
+        private const val GARDEN_HOST = "tomato-garden-api.tomatomtl.com"
+        private const val SEARCH_LIBRARY = "library"
+        private const val BROWSE_LIBRARY = "library"
+        private const val BROWSE_FANQIE = "fanqie"
     }
 }
 
@@ -2323,11 +2482,52 @@ private class SortFilterCategory :
         ),
     )
 
-private class SourceFilter(sources: List<Pair<String, String>>) :
+private class TargetCheckBox(name: String, val id: String, state: Boolean) : Filter.CheckBox(name, state)
+
+private class SearchTargetsFilter(targets: List<TargetCheckBox>) : Filter.Group<TargetCheckBox>("Search in", targets) {
+    fun selected(): List<String> = state.filter { it.state }.map { it.id }
+}
+
+private class BrowseFilter(private val targets: List<Pair<String, String>>) : Filter.Select<String>("Browse", targets.map { it.first }.toTypedArray()) {
+    fun selected(): String = targets[state].second
+}
+
+private class GardenListFilter(site: GardenSiteDto) :
+    Filter.Select<String>(
+        site.name,
+        (site.tabs.map { "List: $it" } + site.genres.map { "Genre: $it" }).toTypedArray(),
+    ) {
+    val siteId = site.id
+    private val paths = site.tabs.indices.map { "home/$it" } + site.genres.indices.map { "genre/$it" }
+    fun selected(): String = paths.getOrElse(state) { "home/0" }
+}
+
+private class FanqieGenderFilter : SelectFilter("Gender", arrayOf(Pair("All", "-1"), Pair("Male", "1"), Pair("Female", "0")))
+
+private class FanqieStatusFilter : SelectFilter("Status", arrayOf(Pair("All", "-1"), Pair("Completed", "0"), Pair("Ongoing", "1")))
+
+private class FanqieWordCountFilter :
     SelectFilter(
-        "Garden Source",
-        (listOf(Pair("All Sources", "")) + sources.map { Pair(it.second, it.first) }).toTypedArray(),
+        "Word Count",
+        arrayOf(
+            Pair("All", "-1"),
+            Pair("Below 300k", "0"),
+            Pair("300k-500k", "1"),
+            Pair("500k-1M", "2"),
+            Pair("1M-2M", "3"),
+            Pair("Above 2M", "4"),
+        ),
     )
+
+private class FanqieSortFilter : SelectFilter("Sort", arrayOf(Pair("Most Popular", "0"), Pair("Latest", "1"), Pair("Word Count", "2")))
+
+private class FanqieThemeFilter(tags: List<FanqieTagDto>) : SelectFilter("Theme", fanqieOptions(tags))
+
+private class FanqieRolesFilter(tags: List<FanqieTagDto>) : SelectFilter("Roles", fanqieOptions(tags))
+
+private class FanqiePlotFilter(tags: List<FanqieTagDto>) : SelectFilter("Plot", fanqieOptions(tags))
+
+private fun fanqieOptions(tags: List<FanqieTagDto>): Array<Pair<String, String>> = (listOf(Pair("Any", "-1")) + tags.map { Pair(it.name, it.id) }).toTypedArray()
 
 private open class SelectFilter(
     displayName: String,
