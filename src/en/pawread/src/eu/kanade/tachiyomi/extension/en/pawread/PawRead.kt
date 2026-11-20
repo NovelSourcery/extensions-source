@@ -42,26 +42,28 @@ abstract class PawRead :
 
     // ======================== Popular ========================
 
-    protected open fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/list/?sort=click&page=$page", headers)
+    // /list/?sort=...&page=N ignores page; the sort has to be a path segment.
+    protected open fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/list/click/?page=$page", headers)
 
     override suspend fun getPopularManga(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         val response = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT)
-        val doc = response.asJsoup()
-        val mangas = parseNovels(doc)
-        // Always assume next page exists if we got results
-        return MangasPage(mangas, mangas.isNotEmpty())
+        return parseListPage(response.asJsoup(), page)
     }
     // ======================== Latest ========================
 
-    protected open fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/list/?sort=update&page=$page", headers)
+    protected open fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/list/update/?page=$page", headers)
 
     override suspend fun getLatestUpdates(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         val response = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT)
-        val doc = response.asJsoup()
-        val mangas = parseNovels(doc)
-        return MangasPage(mangas, mangas.isNotEmpty())
+        return parseListPage(response.asJsoup(), page)
+    }
+
+    // Pages past the end repeat the last page, so stop at the hidden total-page count.
+    private fun parseListPage(doc: Document, page: Int): MangasPage {
+        val totalPages = doc.selectFirst("#total-page")?.attr("value")?.toIntOrNull() ?: 0
+        return MangasPage(parseNovels(doc), page < totalPages)
     }
     // ======================== Search ========================
 
