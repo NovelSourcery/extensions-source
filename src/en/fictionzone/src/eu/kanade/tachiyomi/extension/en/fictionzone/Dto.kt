@@ -126,3 +126,39 @@ class NamedIdDto(val id: JsonElement? = null, val name: String = "") {
 
 @Serializable
 class SourcesData(val sources: List<NamedIdDto> = emptyList())
+
+@Serializable
+class IdNameDto(val id: String, val name: String)
+
+@Serializable
+class OmniOptionDto(val label: String = "", val value: String = "", val default: Boolean = false)
+
+@Serializable
+class OmniOptionGroupDto(val label: String? = null, val options: List<OmniOptionDto> = emptyList())
+
+@Serializable
+class OmniFilterConfigDto(
+    val sortOptions: List<OmniOptionDto> = emptyList(),
+    val categories: OmniOptionGroupDto? = null,
+    val wordCount: OmniOptionGroupDto? = null,
+    val status: OmniOptionGroupDto? = null,
+    val genderFilter: OmniOptionGroupDto? = null,
+)
+
+@Serializable
+class OmniCapabilitiesDto(val search: String? = null)
+
+@Serializable
+class OmniSourceDto(
+    val id: String = "",
+    val name: String = "",
+    val capabilities: OmniCapabilitiesDto? = null,
+    @SerialName("filter_config") val filterConfig: OmniFilterConfigDto? = null,
+)
+
+@Serializable
+class FilterDataDto(
+    val genres: List<IdNameDto> = emptyList(),
+    val tags: List<IdNameDto> = emptyList(),
+    val sources: List<OmniSourceDto> = emptyList(),
+)
