@@ -117,6 +117,9 @@ abstract class TomatoMTL :
         getPreferences()
     }
 
+    // Anubis only challenges browser-like user agents.
+    override fun Headers.Builder.configureHeaders(): Headers.Builder = set("User-Agent", USER_AGENT)
+
     // API bases
     private val apiBase = "https://tomato-api.tomatomtl.com"
     private val gardenApiBase = "https://tomato-garden-api.tomatomtl.com/api"
@@ -2227,6 +2230,7 @@ abstract class TomatoMTL :
         private const val CACHE_SOURCES_KEY = "cacheSources"
         private const val SOURCES_CACHE_KEY = "sourcesCache"
         private const val LONGCAT_API_KEY = "longcatApiKey"
+        private const val USER_AGENT = "Tsundoku"
     }
 }
 
