@@ -1286,13 +1286,16 @@ abstract class WtrLab :
 
     private fun tagFilterBoxes(): List<ExcludableCheckBox> {
         ensureTaxonomyLoaded()
-        return taxTagBoxes ?: DEFAULT_TAG_BOXES
+        return (taxTagBoxes ?: DEFAULT_TAG_BOXES).fresh()
     }
 
     private fun genreFilterBoxes(): List<ExcludableCheckBox> {
         ensureTaxonomyLoaded()
-        return taxGenreBoxes ?: DEFAULT_GENRE_BOXES
+        return (taxGenreBoxes ?: DEFAULT_GENRE_BOXES).fresh()
     }
+
+    // Each filter list needs its own boxes: a shared box keeps the state set by an earlier search.
+    private fun List<ExcludableCheckBox>.fresh() = map { ExcludableCheckBox(it.name, it.value) }
 
     private fun clearTaxonomyCache() {
         preferences.edit()
