@@ -242,45 +242,60 @@ abstract class ReadWN :
     }
 
     protected open fun parseChapterList(document: Document, novelPath: String): List<SChapter> {
-        // Get the latest chapter number from header stats
-        val latestChapterNo = document.selectFirst(".header-stats span strong")
-            ?.text()?.toIntOrNull() ?: 0
+        val chapters = parseChapterElements(document).toMutableList()
 
-        val chapters = document.select(".chapter-list li").mapIndexed { index, element ->
-            SChapter.create().apply {
-                element.selectFirst("a")?.let {
-                    setUrlWithoutDomain(it.attr("abs:href"))
-                    url = storedChapterUrl(url)
-                }
-                chapter_number = (index + 1).toFloat()
-                setNameWithoutNumber(element.selectFirst("a .chapter-title")?.text().orEmpty())
+        // the header count and "Latest Release" repeat stray chapters with bogus numbers, so read the real tail from the last list page
+        val lastPageLink = document.select("#chpagedlist .pagination a[href*=fy.php]")
+            .maxByOrNull { pageIndex(it.attr("href")) ?: -1 }
+        val lastPage = lastPageLink?.let { pageIndex(it.attr("href")) } ?: 0
+        if (lastPage == 0 || chapters.isEmpty()) return chapters.reversed()
 
-                // Parse release time
-                val releaseTime = element.selectFirst("a .chapter-update")?.text()
-                date_upload = releaseTime?.let { parseRelativeDate(it) } ?: 0L
-            }
-        }.toMutableList()
+        val lastListedNo = chapterNo(chapters.last().url) ?: chapters.size
+        val tail = client.newCall(GET(lastPageLink!!.attr("abs:href"), headers)).execute().asJsoup()
+            .let(::parseChapterElements)
+            .mapNotNull { chapter -> chapterNo(chapter.url)?.takeIf { it > lastListedNo }?.let { it to chapter } }
+            .sortedBy { it.first }
 
-        // If there are more chapters than listed, generate them
-        if (latestChapterNo > chapters.size && chapters.isNotEmpty()) {
-            val lastChapterPath = chapters.lastOrNull()?.url ?: novelPath
-            val lastChapterNo = lastChapterPath
-                .substringAfterLast("_")
-                .substringBefore(".html")
-                .toIntOrNull() ?: chapters.size
-
-            for (i in (lastChapterNo + 1)..latestChapterNo) {
-                chapters.add(
-                    SChapter.create().apply {
-                        url = storedChapterUrl(novelPath.replace(".html", "_$i.html"))
-                        name = ""
-                        chapter_number = i.toFloat()
-                    },
-                )
-            }
+        var regularMax = lastListedNo
+        for ((number, _) in tail) {
+            if (number - regularMax > MAX_NUMBER_JUMP) break
+            regularMax = number
         }
+        val regular = tail.filter { it.first <= regularMax }
+        val strays = tail.filter { it.first > regularMax }
+
+        val firstTailNo = regular.firstOrNull()?.first ?: (regularMax + 1)
+        for (i in (lastListedNo + 1) until firstTailNo) {
+            chapters.add(generatedChapter(novelPath, i))
+        }
+        regular.forEach { (number, chapter) -> chapters.add(chapter.apply { chapter_number = number.toFloat() }) }
+        strays.forEach { (_, chapter) -> chapters.add(chapter.apply { chapter_number = -1f }) }
 
         return chapters.reversed()
+    }
+
+    private fun parseChapterElements(document: Document): List<SChapter> = document.select(".chapter-list li").mapIndexed { index, element ->
+        SChapter.create().apply {
+            element.selectFirst("a")?.let {
+                setUrlWithoutDomain(it.attr("abs:href"))
+                url = storedChapterUrl(url)
+            }
+            chapter_number = (chapterNo(url) ?: index + 1).toFloat()
+            setNameWithoutNumber(element.selectFirst("a .chapter-title")?.text().orEmpty())
+
+            val releaseTime = element.selectFirst("a .chapter-update")?.text()
+            date_upload = releaseTime?.let { parseRelativeDate(it) } ?: 0L
+        }
+    }
+
+    private fun pageIndex(href: String): Int? = href.substringAfter("page=", "").substringBefore("&").toIntOrNull()
+
+    private fun chapterNo(path: String): Int? = path.substringAfterLast("_").substringBefore(".html").toIntOrNull()
+
+    private fun generatedChapter(novelPath: String, number: Int) = SChapter.create().apply {
+        url = storedChapterUrl(novelPath.replace(".html", "_$number.html"))
+        name = ""
+        chapter_number = number.toFloat()
     }
 
     private fun parseRelativeDate(dateStr: String): Long {
@@ -376,5 +391,6 @@ abstract class ReadWN :
 
     companion object {
         private val DATE_FORMAT = SimpleDateFormat("MMM dd, yyyy", Locale.US)
+        private const val MAX_NUMBER_JUMP = 1000
     }
 }
