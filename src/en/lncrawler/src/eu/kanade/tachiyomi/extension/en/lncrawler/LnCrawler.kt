@@ -69,7 +69,7 @@ abstract class LnCrawler :
 
     // ======================== Popular ========================
 
-    private fun buildPopularMangaUrl(page: Int): String = "$apiUrl/novels/search/?page=$page&page_size=24&sort_by=popularity&sort_order=desc"
+    private fun buildPopularMangaUrl(page: Int): String = "$apiUrl/novels/search/?page=$page&page_size=24&sort_by=popularity&sort_order=desc&language=en"
 
     override suspend fun getPopularManga(page: Int): MangasPage = parsePopularMangaResponse(client.get(buildPopularMangaUrl(page), headers, Fetch.XHR))
 
@@ -86,7 +86,7 @@ abstract class LnCrawler :
 
     // ======================== Latest ========================
 
-    private fun buildLatestUpdatesUrl(page: Int): String = "$apiUrl/novels/search/?page=$page&page_size=24&sort_by=last_updated&sort_order=desc"
+    private fun buildLatestUpdatesUrl(page: Int): String = "$apiUrl/novels/search/?page=$page&page_size=24&sort_by=last_updated&sort_order=desc&language=en"
 
     override suspend fun getLatestUpdates(page: Int): MangasPage = parsePopularMangaResponse(client.get(buildLatestUpdatesUrl(page), headers, Fetch.XHR))
 
@@ -370,7 +370,7 @@ abstract class LnCrawler :
 
     override fun getFilterList(data: JsonElement?): FilterList = FilterList(
         Filter.Header("Language"),
-        LanguageFilter("Language", languageOptions),
+        LanguageFilter("Language", languageOptions, state = 1),
         Filter.Separator(),
         Filter.Header("Sorting"),
         SortFilter("Sort By", sortOptions),
@@ -384,7 +384,7 @@ abstract class LnCrawler :
         AuthorFilter("Authors (comma-separated)"),
     )
 
-    class LanguageFilter(name: String, internal val pairValues: Array<Pair<String, String>>) : Filter.Select<String>(name, pairValues.map { it.first }.toTypedArray())
+    class LanguageFilter(name: String, internal val pairValues: Array<Pair<String, String>>, state: Int = 0) : Filter.Select<String>(name, pairValues.map { it.first }.toTypedArray(), state)
 
     class SortFilter(name: String, internal val pairValues: Array<Pair<String, String>>) : Filter.Select<String>(name, pairValues.map { it.first }.toTypedArray())
 
