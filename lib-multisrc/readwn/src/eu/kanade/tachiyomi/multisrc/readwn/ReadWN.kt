@@ -22,6 +22,7 @@ import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -208,7 +209,7 @@ abstract class ReadWN :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         // Details and the chapter list both live on the same novel page - fetch it once.
-        val response = client.newCall(buildMangaDetailsRequest(manga)).execute()
+        val response = client.newCall(buildMangaDetailsRequest(manga)).execute().requireSuccess()
         val novelPath = response.request.url.encodedPath
         val document = response.asJsoup()
 
@@ -251,7 +252,7 @@ abstract class ReadWN :
         if (lastPage == 0 || chapters.isEmpty()) return chapters.reversed()
 
         val lastListedNo = chapterNo(chapters.last().url) ?: chapters.size
-        val tail = client.newCall(GET(lastPageLink!!.attr("abs:href"), headers)).execute().asJsoup()
+        val tail = client.newCall(GET(lastPageLink!!.attr("abs:href"), headers)).execute().requireSuccess().asJsoup()
             .let(::parseChapterElements)
             .mapNotNull { chapter -> chapterNo(chapter.url)?.takeIf { it > lastListedNo }?.let { it to chapter } }
             .sortedBy { it.first }
@@ -287,6 +288,14 @@ abstract class ReadWN :
             val releaseTime = element.selectFirst("a .chapter-update")?.text()
             date_upload = releaseTime?.let { parseRelativeDate(it) } ?: 0L
         }
+    }
+
+    private fun Response.requireSuccess(): Response {
+        if (!isSuccessful) {
+            close()
+            throw IOException("HTTP error $code")
+        }
+        return this
     }
 
     private fun pageIndex(href: String): Int? = href.substringAfter("page=", "").substringBefore("&").toIntOrNull()
