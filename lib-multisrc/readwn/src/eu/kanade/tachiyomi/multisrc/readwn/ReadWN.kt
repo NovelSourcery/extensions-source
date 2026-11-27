@@ -256,7 +256,8 @@ abstract class ReadWN :
             .mapNotNull { chapter -> chapterNo(chapter.url)?.takeIf { it > lastListedNo }?.let { it to chapter } }
             .sortedBy { it.first }
 
-        var regularMax = lastListedNo
+        val positionLimit = (lastPage + 1) * chapters.size + MAX_NUMBER_JUMP
+        var regularMax = tail.firstOrNull()?.first?.takeIf { it <= positionLimit } ?: lastListedNo
         for ((number, _) in tail) {
             if (number - regularMax > MAX_NUMBER_JUMP) break
             regularMax = number
