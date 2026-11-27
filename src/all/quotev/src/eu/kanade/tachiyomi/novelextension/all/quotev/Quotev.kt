@@ -35,7 +35,7 @@ abstract class Quotev :
         .add("Sec-Fetch-Site", "none")
         .add("Upgrade-Insecure-Requests", "1")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, BrowseOptions(sort = "users"))
+    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, BrowseOptions(sort = "users", lid = ENGLISH_LID))
 
     override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
 
@@ -371,7 +371,8 @@ abstract class Quotev :
     private class LanguageFilter :
         UriPartFilter(
             "Language",
-            arrayOf(
+            state = 1,
+            vals = arrayOf(
                 "Any" to "",
                 "English" to "0",
                 "Español" to "61",
@@ -421,6 +422,7 @@ abstract class Quotev :
         )
 
     companion object {
+        private const val ENGLISH_LID = "0"
         private const val LINE_BREAK_MARKER = "␈"
         private const val OPEN_ENDED = -1
         private val lineBreakRegex = Regex("""<br\s*/?>""")
