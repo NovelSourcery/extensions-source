@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.novelextension.en.wuxiaworldeu
 
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -148,7 +149,18 @@ abstract class ReadNovelEU :
         }
     }
 
-    private suspend fun fetchNovel(slug: String): NovelProps = client.get("$baseUrl/novel/$slug", headers, Fetch.DOCUMENT).pageProps()
+    private suspend fun fetchNovel(slug: String): NovelProps {
+        val response = client.get("$baseUrl/novel/$slug", headers, Fetch.DOCUMENT, ensureSuccess = false)
+        if (response.code == 410 || response.request.url.host != baseUrl.toHttpUrl().host) {
+            response.close()
+            throw Exception("Novel removed from site")
+        }
+        if (!response.isSuccessful) {
+            response.close()
+            throw HttpException(response.code)
+        }
+        return response.pageProps()
+    }
 
     override suspend fun fetchMangaUpdate(
         manga: SManga,
@@ -176,9 +188,10 @@ abstract class ReadNovelEU :
 
     private suspend fun fetchChapterList(props: NovelProps): List<SChapter> {
         val novel = props.novel
-        val pages = props.toc.ranges.map { it.page }.distinct().sorted()
+        val toc = props.toc ?: return emptyList()
+        val pages = toc.ranges.map { it.page }.distinct().sorted()
         val loaded = mutableMapOf<Int, List<TocItem>>()
-        if (props.toc.order == "asc") loaded[props.toc.range.page] = props.toc.items
+        if (toc.order == "asc") loaded[toc.range.page] = toc.items
 
         pages.filter { it !in loaded }.chunked(TOC_BATCH).forEach { batch ->
             val input = buildJsonObject {
@@ -339,7 +352,7 @@ abstract class ReadNovelEU :
     )
 
     @Serializable
-    class NovelProps(val novel: NovelDetail, val toc: Toc)
+    class NovelProps(val novel: NovelDetail, val toc: Toc? = null)
 
     @Serializable
     class NovelDetail(
