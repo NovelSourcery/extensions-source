@@ -1350,84 +1350,79 @@ abstract class TomatoMTL :
      */
     private suspend fun fetchRegularChapterListInternal(manga: SManga): List<SChapter> {
         return run fromCallable@{
-            try {
-                val bookId = manga.resolvedUrl().removePrefix("/book/").split("/").firstOrNull()
-                if (bookId.isNullOrBlank()) {
-                    return@fromCallable parseChapterListHtml(
-                        client.get("$baseUrl${manga.resolvedUrl()}", headers, Fetch.DOCUMENT),
-                    )
-                }
-
-                val catalogUrl = "$baseUrl/catalog/$bookId"
-                Log.d("TomatoMTL", "Fetching catalog: $catalogUrl")
-
-                val response = client.get(catalogUrl, headers, Fetch.XHR)
-                val responseBody = response.body.string()
-
-                val chapters = mutableListOf<SChapter>()
-                val chapterNames = mutableListOf<String>()
-
-                try {
-                    // The catalog endpoint now returns a plain JSON array of chapters.
-                    val chapterArray = resolveCatalogArray(responseBody)
-
-                    chapterArray?.forEachIndexed { index, element ->
-                        try {
-                            val chapterObj = element.jsonObject
-                            val rawTitle = chapterObj["title"]?.jsonPrimitive?.contentOrNull
-                                ?: chapterObj["name"]?.jsonPrimitive?.contentOrNull
-                                ?: "Chapter ${index + 1}"
-                            val chapterId = chapterObj["id"]?.jsonPrimitive?.contentOrNull
-                                ?: chapterObj["item_id"]?.jsonPrimitive?.contentOrNull
-                                ?: chapterObj["chapter_id"]?.jsonPrimitive?.contentOrNull
-                                ?: return@forEachIndexed
-
-                            // Decode unicode escapes and HTML entities in title
-                            val withUnicodeDecoded = decodeUnicodeEscapes(rawTitle)
-                            val chapterTitle = cleanHtml(withUnicodeDecoded)
-
-                            chapters.add(
-                                SChapter.create().apply {
-                                    url = "/book/$bookId/$chapterId"
-                                    name = chapterTitle
-                                    chapter_number = (index + 1).toFloat()
-                                },
-                            )
-                            chapterNames.add(chapterTitle)
-                        } catch (e: Exception) {
-                            Log.e("TomatoMTL", "Error parsing catalog chapter $index: ${e.message}")
-                        }
-                    }
-
-                    // Translate chapter names in batch if needed
-                    if (chapters.isNotEmpty() && chapterNames.any { needsTranslation(it) }) {
-                        try {
-                            val translatedNames = translateTitles(chapterNames)
-                            chapters.forEachIndexed { index, chapter ->
-                                if (index < translatedNames.size) {
-                                    chapter.name = translatedNames[index]
-                                }
-                            }
-                        } catch (e: Exception) {
-                            Log.e("TomatoMTL", "Error translating chapter names: ${e.message}")
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e("TomatoMTL", "Error parsing catalog: ${e.message}")
-                }
-
-                if (chapters.isEmpty()) {
-                    return@fromCallable parseChapterListHtml(
-                        client.get("$baseUrl${manga.resolvedUrl()}", headers, Fetch.DOCUMENT),
-                    )
-                }
-
-                // Sort chapters by chapter_number descending (newest first)
-                chapters.sortedByDescending { it.chapter_number }
-            } catch (e: Exception) {
-                Log.e("TomatoMTL", "Error fetching regular chapter list: ${e.message}")
-                emptyList<SChapter>()
+            val bookId = manga.resolvedUrl().removePrefix("/book/").split("/").firstOrNull()
+            if (bookId.isNullOrBlank()) {
+                return@fromCallable parseChapterListHtml(
+                    client.get("$baseUrl${manga.resolvedUrl()}", headers, Fetch.DOCUMENT),
+                )
             }
+
+            val catalogUrl = "$baseUrl/catalog/$bookId"
+            Log.d("TomatoMTL", "Fetching catalog: $catalogUrl")
+
+            val response = client.get(catalogUrl, headers, Fetch.XHR)
+            val responseBody = response.body.string()
+
+            val chapters = mutableListOf<SChapter>()
+            val chapterNames = mutableListOf<String>()
+
+            try {
+                // The catalog endpoint now returns a plain JSON array of chapters.
+                val chapterArray = resolveCatalogArray(responseBody)
+
+                chapterArray?.forEachIndexed { index, element ->
+                    try {
+                        val chapterObj = element.jsonObject
+                        val rawTitle = chapterObj["title"]?.jsonPrimitive?.contentOrNull
+                            ?: chapterObj["name"]?.jsonPrimitive?.contentOrNull
+                            ?: "Chapter ${index + 1}"
+                        val chapterId = chapterObj["id"]?.jsonPrimitive?.contentOrNull
+                            ?: chapterObj["item_id"]?.jsonPrimitive?.contentOrNull
+                            ?: chapterObj["chapter_id"]?.jsonPrimitive?.contentOrNull
+                            ?: return@forEachIndexed
+
+                        // Decode unicode escapes and HTML entities in title
+                        val withUnicodeDecoded = decodeUnicodeEscapes(rawTitle)
+                        val chapterTitle = cleanHtml(withUnicodeDecoded)
+
+                        chapters.add(
+                            SChapter.create().apply {
+                                url = "/book/$bookId/$chapterId"
+                                name = chapterTitle
+                                chapter_number = (index + 1).toFloat()
+                            },
+                        )
+                        chapterNames.add(chapterTitle)
+                    } catch (e: Exception) {
+                        Log.e("TomatoMTL", "Error parsing catalog chapter $index: ${e.message}")
+                    }
+                }
+
+                // Translate chapter names in batch if needed
+                if (chapters.isNotEmpty() && chapterNames.any { needsTranslation(it) }) {
+                    try {
+                        val translatedNames = translateTitles(chapterNames)
+                        chapters.forEachIndexed { index, chapter ->
+                            if (index < translatedNames.size) {
+                                chapter.name = translatedNames[index]
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.e("TomatoMTL", "Error translating chapter names: ${e.message}")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("TomatoMTL", "Error parsing catalog: ${e.message}")
+            }
+
+            if (chapters.isEmpty()) {
+                return@fromCallable parseChapterListHtml(
+                    client.get("$baseUrl${manga.resolvedUrl()}", headers, Fetch.DOCUMENT),
+                )
+            }
+
+            // Sort chapters by chapter_number descending (newest first)
+            chapters.sortedByDescending { it.chapter_number }
         }
     }
 
