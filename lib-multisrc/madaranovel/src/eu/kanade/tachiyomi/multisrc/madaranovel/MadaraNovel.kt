@@ -349,8 +349,11 @@ abstract class MadaraNovel :
         // (baseUrl + manga.url) — fetch it once here instead of twice.
         val request = buildChapterListRequest(manga)
         val mangaUrl = request.url.encodedPath
-        val doc = client.newCall(request).execute().asJsoup()
+        val response = client.newCall(request).execute()
+        val novelUrl = response.request.url.toString()
+        val doc = response.asJsoup()
         checkCaptcha(doc, request.url.toString())
+        if (!response.isSuccessful) throw Exception("HTTP error ${response.code}")
 
         val updatedManga = if (fetchDetails) mangaDetailsParse(doc, mangaUrl) else manga
 
@@ -363,7 +366,7 @@ abstract class MadaraNovel :
             Log.d(TAG, "getMangaUpdate: count unchanged — returning existing")
             chapters
         } else {
-            val html = fetchChaptersHtml(mangaUrl, postId, request.url.toString())
+            val html = fetchChaptersHtml(novelUrl, postId)
             val parsed = parseChaptersFromHtml(html)
             if (reverseChapterList) parsed else parsed.reversed()
         }
@@ -382,7 +385,7 @@ abstract class MadaraNovel :
         val postId = extractPostId(doc)
         postId?.let { cachePostId(mangaUrl, it) }
 
-        val html = fetchChaptersHtml(mangaUrl, postId, response.request.url.toString())
+        val html = fetchChaptersHtml(response.request.url.toString(), postId)
         val chapters = parseChaptersFromHtml(html)
         return if (reverseChapterList) chapters else chapters.reversed()
     }
@@ -409,19 +412,27 @@ abstract class MadaraNovel :
             .firstOrNull { it > 0 } ?: 0
     }
 
-    private fun fetchChaptersHtml(mangaUrl: String, postId: String?, referer: String): String {
-        val newHeaders = headersBuilder().set("Referer", referer).build()
+    private fun postForChapters(request: Request): String = client.newCall(request).execute().use { response ->
+        val body = response.body.string()
+        if (!response.isSuccessful) {
+            checkCaptcha(Jsoup.parse(body), request.url.toString())
+            throw Exception("HTTP error ${response.code}")
+        }
+        body
+    }
+
+    private fun fetchChaptersHtml(novelUrl: String, postId: String?): String {
+        val newHeaders = headersBuilder().set("Referer", novelUrl).build()
         if (!useNewChapterEndpoint) {
             val formBody = FormBody.Builder()
                 .add("action", "manga_get_chapters")
                 .add("manga", postId ?: "")
                 .build()
-            return client.newCall(POST("$baseUrl/wp-admin/admin-ajax.php", newHeaders, formBody))
-                .execute().body.string()
+            return postForChapters(POST("$baseUrl/wp-admin/admin-ajax.php", newHeaders, formBody))
         }
 
-        val ajaxUrl = "$baseUrl${mangaUrl}ajax/chapters/"
-        val firstHtml = client.newCall(POST(ajaxUrl, newHeaders, FormBody.Builder().build())).execute().body.string()
+        val ajaxUrl = novelUrl.substringBefore('?').substringBefore('#').trimEnd('/') + "/ajax/chapters/"
+        val firstHtml = postForChapters(POST(ajaxUrl, newHeaders, FormBody.Builder().build()))
         if (firstHtml == "0") return firstHtml
 
         // Some Madara sites (e.g. novelnice/BoxNovel) paginate this endpoint at a fixed
@@ -437,7 +448,7 @@ abstract class MadaraNovel :
                 val query = pageLinks.firstOrNull { it.attr("data-page") == page.toString() }
                     ?.attr("href")?.substringAfter('?', "") ?: continue
                 val pageUrl = if (query.isEmpty()) ajaxUrl else "$ajaxUrl?$query"
-                append(client.newCall(POST(pageUrl, newHeaders, FormBody.Builder().build())).execute().body.string())
+                append(postForChapters(POST(pageUrl, newHeaders, FormBody.Builder().build())))
             }
         }
     }
