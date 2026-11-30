@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
@@ -80,20 +81,20 @@ abstract class FictionZone :
     }
 
     private fun getAccessToken(): String? {
-        val cookieManager = android.webkit.CookieManager.getInstance()
-        val cookies = cookieManager.getCookie(baseUrl)
+        val cookies = android.webkit.CookieManager.getInstance().getCookie(baseUrl)
+        val cookieToken = cookies?.let { ACCESS_TOKEN_COOKIE_REGEX.find(it)?.groupValues?.get(1) }
+        val prefToken = preferences.getString("fz_access_token", null)?.trim()
+        return listOfNotNull(cookieToken, prefToken)
+            .firstOrNull { it.isNotEmpty() && !isExpired(it) }
+    }
 
-        if (cookies != null) {
-            val accessTokenMatch = Regex("""fz_access_token=([^;]+)""").find(cookies)
-            if (accessTokenMatch != null) {
-                return accessTokenMatch.groupValues[1]
-            }
-            val refreshTokenMatch = Regex("""fz_refresh_token=([^;]+)""").find(cookies)
-            if (refreshTokenMatch != null) {
-                return refreshTokenMatch.groupValues[1]
-            }
-        }
-        return preferences.getString("fz_access_token", null)
+    private fun isExpired(token: String): Boolean {
+        val payload = token.split('.').getOrNull(1) ?: return false
+        val decoded = runCatching {
+            String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))
+        }.getOrNull() ?: return false
+        val exp = JWT_EXP_REGEX.find(decoded)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return exp <= System.currentTimeMillis() / 1000
     }
 
     private fun apiRequest(path: String, method: String = "GET", includeAuth: Boolean = true, bodyJson: JsonElement? = null): Request {
@@ -425,6 +426,7 @@ abstract class FictionZone :
         val resolvedMangaUrl = resolveMangaPath(manga.url)
         val isOmniportal = resolvedMangaUrl.startsWith("/omniportal/")
 
+        var expectedChapters = 0
         val (request, novelId, sourceId, sourceKey) = if (isOmniportal) {
             val parts = resolvedMangaUrl.removePrefix("/omniportal/").split("/")
             val srcId = parts[0]
@@ -433,29 +435,29 @@ abstract class FictionZone :
             Quadruple(req, "", srcId, srcKey)
         } else {
             val detailsRequest = buildMangaDetailsRequest(manga)
-            val detailsResponse = client.post(detailsRequest.url, detailsRequest.headers, Fetch.XHR, detailsRequest.body!!)
-            val id = jsonInstance.parseToJsonElement(detailsResponse.body.string()).jsonObject["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
+            val detailsResponse = postApi(detailsRequest)
+            val details = jsonInstance.parseToJsonElement(detailsResponse.body.string()).jsonObject["data"]!!.jsonObject
+            val id = details["id"]!!.jsonPrimitive.content
+            expectedChapters = details["total_chapters"]?.jsonPrimitive?.intOrNull ?: 0
             val req = apiRequest("/platform/chapter-lists?novel_id=$id")
             Quadruple(req, id, "", "")
         }
 
-        val response = client.post(request.url, request.headers, Fetch.XHR, request.body!!)
-        val data = response.parseAs<ApiEnvelope<ChapterListData>>().data ?: return emptyList()
+        val response = postApi(request)
+        val envelope = response.parseAs<ApiEnvelope<ChapterListData>>()
+        if (envelope.message?.contains("log in", ignoreCase = true) == true) throw Exception(LOGIN_REQUIRED)
+        val data = envelope.data ?: return emptyList()
+        if (data.chapters.isEmpty() && expectedChapters > 0) throw Exception(LOGIN_REQUIRED)
         val chapters = data.chapters.toMutableList()
 
         // Omniportal chapter lists are paginated
         if (isOmniportal) {
             val totalPages = data.pagination?.totalPages ?: 1
             for (p in 2..totalPages) {
-                try {
-                    val pageReq = apiRequest(
-                        "/omniportal/novels/chapters?source_id=$sourceId&source_key=$sourceKey&translate=en&engine=google-trans&page=$p",
-                    )
-                    val pageRes = client.post(pageReq.url, pageReq.headers, Fetch.XHR, pageReq.body!!)
-                    pageRes.parseAs<ApiEnvelope<ChapterListData>>().data?.chapters?.let { chapters.addAll(it) }
-                } catch (_: Exception) {
-                    break
-                }
+                val pageReq = apiRequest(
+                    "/omniportal/novels/chapters?source_id=$sourceId&source_key=$sourceKey&translate=en&engine=google-trans&page=$p",
+                )
+                postApi(pageReq).parseAs<ApiEnvelope<ChapterListData>>().data?.chapters?.let { chapters.addAll(it) }
             }
         }
 
@@ -486,6 +488,14 @@ abstract class FictionZone :
         }.reversed()
     }
 
+    private suspend fun postApi(request: Request): Response {
+        val response = client.post(request.url, request.headers, Fetch.XHR, request.body!!, ensureSuccess = false)
+        if (response.isSuccessful) return response
+        val body = response.body.string()
+        if (response.code == 401 || response.code == 403 || body.contains("log in", ignoreCase = true)) throw Exception(LOGIN_REQUIRED)
+        throw HttpException(response.code)
+    }
+
     override suspend fun fetchMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
@@ -497,7 +507,7 @@ abstract class FictionZone :
         val detailsDeferred = if (fetchDetails) {
             async {
                 val request = buildMangaDetailsRequest(manga)
-                parseMangaDetails(client.post(request.url, request.headers, Fetch.XHR, request.body!!))
+                parseMangaDetails(postApi(request))
             }
         } else {
             null
@@ -857,3 +867,7 @@ abstract class FictionZone :
         private const val BROWSE_FICTIONZONE = "fictionzone"
     }
 }
+
+private const val LOGIN_REQUIRED = "Login required, open in WebView"
+private val ACCESS_TOKEN_COOKIE_REGEX = Regex("""fz_access_token=([^;]+)""")
+private val JWT_EXP_REGEX = Regex(""""exp"\s*:\s*(\d+)""")
