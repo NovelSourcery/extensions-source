@@ -19,6 +19,7 @@ import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
@@ -33,6 +34,7 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import uy.kohesive.injekt.api.get
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class NovelUpdates :
@@ -42,6 +44,8 @@ abstract class NovelUpdates :
     SourceTracker {
 
     override val supportsLatest = true
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(1, 2.seconds)
 
     // Site's Cloudflare rule allowlists on this client hint alone; without it, the cf_clearance
     // cookie from the WebView challenge solve isn't sufficient on its own for some requests.
@@ -491,6 +495,7 @@ abstract class NovelUpdates :
         val response = client.get(mangaDetailsRequest.url, mangaDetailsRequest.headers, Fetch.DOCUMENT)
         val requestPath = response.request.url.encodedPath
         val doc = response.asJsoup()
+        if (doc.selectFirst("input#mypostid") == null) throw Exception("Blocked by site protection, open in WebView")
 
         val updatedManga = if (fetchDetails) parseMangaDetails(doc, requestPath) else manga
         val updatedChapters = if (fetchChapters) parseChapterList(doc, requestPath) else chapters
