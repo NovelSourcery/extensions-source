@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -21,6 +22,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.time.format.DateTimeFormatter
@@ -33,6 +36,9 @@ abstract class NovelsTime :
     NovelSource {
 
     override val supportsLatest = true
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = protocols(listOf(Protocol.HTTP_1_1))
+        .rateLimit(permits = 1)
 
     private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
