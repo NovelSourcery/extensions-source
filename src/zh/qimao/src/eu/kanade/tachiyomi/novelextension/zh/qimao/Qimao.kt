@@ -21,8 +21,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Response
 
 @Source
 abstract class Qimao :
@@ -44,7 +48,7 @@ abstract class Qimao :
             addQueryParameter("order", order)
             addQueryParameter("page", page.toString())
         }.build()
-        val data = client.get(url, headers, Fetch.XHR).parseAs<ClassifyResponse>().data
+        val data = client.get(url, headers, Fetch.XHR).parseApi<ClassifyResponse>().data
 
         val count = data.pageData.count.toIntOrNull() ?: 0
         val pageSize = data.pageData.pageSize.toIntOrNull() ?: data.bookList.size
@@ -58,7 +62,7 @@ abstract class Qimao :
             .addQueryParameter("keyword", query)
             .addQueryParameter("page", page.toString())
             .build()
-        val data = client.get(url, headers, Fetch.XHR).parseAs<SearchResponse>().data
+        val data = client.get(url, headers, Fetch.XHR).parseApi<SearchResponse>().data
 
         val count = data.pageData.count.toIntOrNull() ?: 0
         val pageSize = data.pageData.pageSize.toIntOrNull() ?: data.searchList.size
@@ -67,7 +71,7 @@ abstract class Qimao :
         return MangasPage(data.searchList.map { it.toSManga() }, hasNextPage)
     }
 
-    override fun getMangaUrl(manga: SManga): String = "$baseUrl/shuku/${manga.url}/"
+    override fun getMangaUrl(manga: SManga): String = "$baseUrl/shuku/${manga.url.substringBefore('_')}/"
 
     override suspend fun fetchMangaUpdate(
         manga: SManga,
@@ -75,10 +79,10 @@ abstract class Qimao :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate = coroutineScope {
-        val bookId = manga.url
+        val bookId = manga.url.substringBefore('_')
 
         val updatedManga = if (fetchDetails) {
-            val detailDeferred = async { client.get("$baseUrl/api/book-detail/main-info?book_id=$bookId", headers, Fetch.XHR).parseAs<MainInfoResponse>().data.bookDetail }
+            val detailDeferred = async { client.get("$baseUrl/api/book-detail/main-info?book_id=$bookId", headers, Fetch.XHR).parseApi<MainInfoResponse>().data.bookDetail }
             val introDeferred = async { fetchIntro(bookId) }
             detailDeferred.await().toSManga(bookId, introDeferred.await())
         } else {
@@ -87,7 +91,7 @@ abstract class Qimao :
 
         val updatedChapters = if (fetchChapters) {
             val showLocked = preferences.getBoolean(PREF_SHOW_LOCKED, false)
-            client.get("$baseUrl/api/book/chapter-list?book_id=$bookId", headers, Fetch.XHR).parseAs<ChapterListResponse>().data.chapters
+            client.get("$baseUrl/api/book/chapter-list?book_id=$bookId", headers, Fetch.XHR).parseApi<ChapterListResponse>().data.chapters
                 .mapNotNull { it.toSChapter(bookId, showLocked) }
                 .reversed()
         } else {
@@ -98,14 +102,14 @@ abstract class Qimao :
     }
 
     private suspend fun fetchIntro(bookId: String): String? = runCatching {
-        client.get("$baseUrl/api/book-detail/intro?book_id=$bookId", headers, Fetch.XHR).parseAs<IntroResponse>().data.intro
+        client.get("$baseUrl/api/book-detail/intro?book_id=$bookId", headers, Fetch.XHR).parseApi<IntroResponse>().data.intro
     }.getOrNull()
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val bookId = url.pathSegments.getOrNull(1)?.substringBefore("-") ?: return null
         val response = client.get("$baseUrl/api/book-detail/main-info?book_id=$bookId", headers, Fetch.XHR, ensureSuccess = false)
         if (!response.isSuccessful) return null
-        val detail = response.parseAs<MainInfoResponse>().data.bookDetail
+        val detail = response.parseApi<MainInfoResponse>().data.bookDetail
         return detail.toSManga(bookId, fetchIntro(bookId))
     }
 
@@ -116,6 +120,14 @@ abstract class Qimao :
         val content = doc.selectFirst("div.chapter-detail-article div.article")
             ?: throw Exception("This chapter is locked. Unlock it on the website, or disable \"Show locked chapters\".")
         return content.html()
+    }
+
+    private inline fun <reified T> Response.parseApi(): T {
+        val element = parseAs<JsonObject>()
+        val errors = element["errors"] as? JsonObject ?: return element.parseAs()
+        val code = errors["code"]?.jsonPrimitive?.contentOrNull
+        if (code == BOOK_NOT_FOUND) throw Exception("Novel removed from site")
+        throw Exception(errors["title"]?.jsonPrimitive?.contentOrNull ?: "Qimao API error $code")
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
@@ -158,7 +170,7 @@ abstract class Qimao :
         @SerialName("category2_name") private val category2: String? = null,
     ) {
         fun toSManga(): SManga = SManga.create().apply {
-            url = bookId
+            url = bookId.substringBefore('_')
             title = this@SearchItemDto.title
             author = this@SearchItemDto.author
             thumbnail_url = imageLink
@@ -231,6 +243,7 @@ abstract class Qimao :
     }
 
     companion object {
+        private const val BOOK_NOT_FOUND = "40003001"
         private const val PREF_SHOW_LOCKED = "pref_show_locked_chapters"
         private val CLASSIFY_PARAMS = listOf("channel", "category1", "category2", "words", "update_time", "is_vip", "is_over")
     }
