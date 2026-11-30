@@ -222,7 +222,16 @@ abstract class LnCrawler :
     private suspend fun relocatedPath(manga: SManga): String? {
         val parts = mangaPath.resolve(manga.url).removePrefix("/novels/").split("/")
         val oldSource = parts.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return null
-        val novel = json.decodeFromString<NovelDetail>(client.get("$apiUrl/novels/${parts[0]}/", headers, Fetch.XHR).body.string())
+        val response = client.get("$apiUrl/novels/${parts[0]}/", headers, Fetch.XHR, ensureSuccess = false)
+        if (response.code == 404) {
+            response.close()
+            return null
+        }
+        if (!response.isSuccessful) {
+            response.close()
+            throw Exception("HTTP error ${response.code}")
+        }
+        val novel = json.decodeFromString<NovelDetail>(response.body.string())
         val sources = novel.sources.orEmpty()
         val key = sourceKey(oldSource)
         val source = sources.firstOrNull { it.sourceSlug == oldSource }
