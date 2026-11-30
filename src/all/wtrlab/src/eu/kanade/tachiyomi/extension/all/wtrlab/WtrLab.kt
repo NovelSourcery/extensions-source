@@ -694,12 +694,7 @@ abstract class WtrLab :
 
     private suspend fun parseMangaDetailsJson(response: Response): SManga {
         val manga = SManga.create()
-        if (!response.isSuccessful) {
-            val code = response.code
-            // Removed novels render the Next.js error page with an HTTP 500 and statusCode 410 inside
-            val gone = response.body.string().contains("\"statusCode\":410")
-            throw Exception(if (gone) "Novel was removed from WTR-LAB" else "HTTP error $code")
-        }
+        if (!response.isSuccessful) response.throwHttpError()
         var root = json.parseToJsonElement(response.body.string()).jsonObject
 
         var pageProps = root["pageProps"]?.jsonObject
@@ -712,7 +707,7 @@ abstract class WtrLab :
         while (true) {
             val redirectPath = pageProps["__N_REDIRECT"]?.jsonPrimitive?.contentOrNull ?: break
             if (redirectPath.contains("/auth/login")) {
-                throw Exception("WTR-LAB requires login to view this novel: ${response.request.url}")
+                throw Exception(LOGIN_REQUIRED)
             }
             if (++redirectHops > MAX_DETAILS_REDIRECT_HOPS) {
                 throw Exception("WTR-LAB redirected too many times, last target: $redirectPath")
@@ -724,11 +719,7 @@ abstract class WtrLab :
             val redirectUrl = "$baseUrl/_next/data/${getBuildIdSuspend()}/$lang/novel/$redirectRawId/$redirectSlug.json" +
                 "?locale=$lang&raw_id=$redirectRawId&serie_slug=$redirectSlug"
             val redirectResponse = client.get(redirectUrl, headers, Fetch.XHR, ensureSuccess = false)
-            if (!redirectResponse.isSuccessful) {
-                val code = redirectResponse.code
-                redirectResponse.close()
-                throw Exception("WTR-LAB redirect request failed: HTTP error $code for $redirectUrl")
-            }
+            if (!redirectResponse.isSuccessful) redirectResponse.throwHttpError()
             root = json.parseToJsonElement(redirectResponse.body.string()).jsonObject
             pageProps = root["pageProps"]?.jsonObject
                 ?: root["props"]?.jsonObject?.get("pageProps")?.jsonObject
@@ -852,8 +843,19 @@ abstract class WtrLab :
         )
     }
 
+    // Removed novels render the Next.js error page with an HTTP 500 and statusCode 410 inside
+    private fun Response.throwHttpError(): Nothing {
+        val gone = use { it.body.string().contains("\"statusCode\":410") }
+        throw Exception(if (gone) "Novel removed from site" else "HTTP error $code")
+    }
+
     private suspend fun fetchChapterListInternal(manga: SManga, chapters: List<SChapter>): List<SChapter> {
-        val response = client.get(buildChapterListUrl(manga), headers, Fetch.DOCUMENT)
+        val response = client.get(buildChapterListUrl(manga), headers, Fetch.DOCUMENT, ensureSuccess = false)
+        if (!response.isSuccessful) response.throwHttpError()
+        if (response.request.url.encodedPath.contains("/auth/login")) {
+            response.close()
+            throw Exception(LOGIN_REQUIRED)
+        }
         val url = response.request.url.toString()
         val doc = response.asJsoup()
 
@@ -918,34 +920,29 @@ abstract class WtrLab :
         while (start <= totalChapters) {
             val end = minOf(start + batchSize - 1, totalChapters)
 
-            try {
-                val response = client.get("$baseUrl/api/chapters/$rawId?start=$start&end=$end", headers, Fetch.XHR)
+            val response = client.get("$baseUrl/api/chapters/$rawId?start=$start&end=$end", headers, Fetch.XHR)
 
-                val jsonResult = json.parseToJsonElement(response.body.string()).jsonObject
-                val chapters = jsonResult["chapters"] as? JsonArray ?: break
+            val jsonResult = json.parseToJsonElement(response.body.string()).jsonObject
+            val chapters = jsonResult["chapters"] as? JsonArray ?: break
 
-                chapters.forEach { element ->
-                    val obj = element.jsonObject
-                    val order = obj["order"]?.jsonPrimitive?.intOrNull ?: return@forEach
-                    val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: "Chapter $order"
-                    val updatedAt = obj["updated_at"]?.jsonPrimitive?.contentOrNull
+            chapters.forEach { element ->
+                val obj = element.jsonObject
+                val order = obj["order"]?.jsonPrimitive?.intOrNull ?: return@forEach
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: "Chapter $order"
+                val updatedAt = obj["updated_at"]?.jsonPrimitive?.contentOrNull
 
-                    allChapters.add(
-                        SChapter.create().apply {
-                            chapter_number = order.toFloat()
-                            setNameWithoutNumber(title)
-                            url = "$rawId/$order"
-                            date_upload = parseDate(updatedAt)
-                        },
-                    )
-                }
-
-                if (chapters.size < batchSize) break
-                start += batchSize
-            } catch (e: Exception) {
-                Log.w(TAG, "fetchAllChapters: batch start=$start failed — ${e.message}")
-                break
+                allChapters.add(
+                    SChapter.create().apply {
+                        chapter_number = order.toFloat()
+                        setNameWithoutNumber(title)
+                        url = "$rawId/$order"
+                        date_upload = parseDate(updatedAt)
+                    },
+                )
             }
+
+            if (chapters.size < batchSize) break
+            start += batchSize
         }
 
         return allChapters.sortedBy { it.chapter_number }
@@ -1419,6 +1416,7 @@ abstract class WtrLab :
         private const val CHAPTER_BATCH = 250
         private const val MAX_BUILD_ID_RETRIES = 3
         private const val MAX_DETAILS_REDIRECT_HOPS = 5
+        private const val LOGIN_REQUIRED = "Login required, open in WebView"
         private val BUILD_ID_IN_PATH_REGEX = Regex("""/_next/data/([^/]+)/""")
         private val DATE_FORMATTER: java.time.format.DateTimeFormatter =
             java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd", java.util.Locale.US)
