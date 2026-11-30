@@ -54,8 +54,7 @@ abstract class NovelHall :
         // Try list format first (li.btm)
         var novels = document.select("li.btm").mapNotNull { element ->
             val link = element.selectFirst("a") ?: return@mapNotNull null
-            val href = link.attr("href")
-            if (href.isBlank()) return@mapNotNull null
+            val href = novelPath(link.attr("href")) ?: return@mapNotNull null
 
             SManga.create().apply {
                 url = mangaPathTemplate.slug(href)
@@ -67,9 +66,9 @@ abstract class NovelHall :
         // If no results from list format, try table format
         if (novels.isEmpty()) {
             novels = document.select(".section3 table tr, table.table tbody tr, table tr").mapNotNull { row ->
-                val link = row.selectFirst("td.w70 a, td:first-child a, td a[href*='/']") ?: return@mapNotNull null
-                val href = link.attr("href")
-                if (href.isBlank() || !href.contains("/")) return@mapNotNull null
+                val (link, href) = row.select("td a[href]").firstNotNullOfOrNull { a ->
+                    novelPath(a.attr("href"))?.let { a to it }
+                } ?: return@mapNotNull null
 
                 SManga.create().apply {
                     url = mangaPathTemplate.slug(href)
@@ -94,6 +93,8 @@ abstract class NovelHall :
 
         return MangasPage(novels, hasNextPage)
     }
+
+    private fun novelPath(href: String): String? = href.replace(HOST_PREFIX_REGEX, "").takeIf { NOVEL_PATH_REGEX.matches(it) }
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request = if (page <= 1) GET("$baseUrl/lastupdate.html", headers) else buildPopularMangaRequest(page - 1)
 
@@ -340,6 +341,9 @@ abstract class NovelHall :
     }
 
     companion object {
+        private val HOST_PREFIX_REGEX = Regex("""^(?:https?:)?//[^/]+""")
+        private val NOVEL_PATH_REGEX = Regex("""/[^/]+-\d+/?""")
+
         private val sortOptions = listOf(
             Pair("Default (Popular)", ""),
             Pair("Latest Updates", "lastupdate.html"),
