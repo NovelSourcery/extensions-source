@@ -275,7 +275,7 @@ private class VolumeGroupDto(val label: String = "", val chapters: List<ChapterD
 private class ChapterDto(
     private val slug: String,
     @SerialName("chapter_no") private val chapterNo: String,
-    private val subtitle: String = "",
+    private val subtitle: String? = null,
     private val locked: Boolean = false,
 ) {
     fun toSChapter(volume: String, number: Float, showLocked: Boolean): SChapter? {
@@ -288,7 +288,7 @@ private class ChapterDto(
                 if (volume.isNotBlank()) append(volume).append(" ")
                 append("Ch. ")
                 append(chapterNo)
-                if (subtitle.isNotBlank()) {
+                if (!subtitle.isNullOrBlank()) {
                     append(": ")
                     append(subtitle)
                 }
