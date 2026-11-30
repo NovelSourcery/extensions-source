@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
@@ -29,6 +30,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import org.jsoup.Jsoup
 import uy.kohesive.injekt.api.get
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class LnCrawler :
@@ -36,7 +38,7 @@ abstract class LnCrawler :
     NovelSource,
     ConfigurableSource {
 
-    private val apiUrl = "https://api.lncrawler.monster"
+    private val apiUrl = "https://$API_HOST"
     override val supportsLatest = true
 
     private val json: Json = Json {
@@ -49,7 +51,7 @@ abstract class LnCrawler :
         getPreferences()
     }
 
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor { chain ->
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(permits = 3, period = 1.seconds) { it.host == API_HOST }.addInterceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
 
@@ -175,18 +177,62 @@ abstract class LnCrawler :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        val updatedManga = if (fetchDetails) {
+        var updatedManga = if (fetchDetails) {
             parseMangaDetails(client.get(buildMangaDetailsUrl(manga), headers, Fetch.XHR))
         } else {
             manga
         }
-        val updatedChapters = if (fetchChapters) {
-            parseChapterList(client.get(buildChapterListUrl(manga), headers, Fetch.XHR))
+        if (!fetchChapters) return SMangaUpdate(updatedManga, chapters)
+
+        val chapterListUrl = buildChapterListUrl(manga)
+        val response = client.get(chapterListUrl, headers, Fetch.XHR, ensureSuccess = false)
+        val relocated = if (response.code == 404 && chapterListUrl.contains("/chapters/")) {
+            response.close()
+            relocatedPath(manga) ?: throw Exception("Novel removed from site")
         } else {
-            chapters
+            null
+        }
+        val chapterResponse = when {
+            relocated != null -> client.get(buildChapterListUrl(relocated), headers, Fetch.XHR)
+            response.isSuccessful -> response
+            else -> {
+                response.close()
+                client.get(chapterListUrl, headers, Fetch.XHR)
+            }
+        }
+        val updatedChapters = parseChapterList(chapterResponse)
+        if (relocated == null) return SMangaUpdate(updatedManga, updatedChapters)
+
+        if (!fetchDetails) {
+            updatedManga = SManga.create().apply {
+                url = mangaPath.slug(relocated)
+                title = manga.title
+                thumbnail_url = manga.thumbnail_url
+                author = manga.author
+                artist = manga.artist
+                description = manga.description
+                genre = manga.genre
+                status = manga.status
+                initialized = manga.initialized
+            }
         }
         return SMangaUpdate(updatedManga, updatedChapters)
     }
+
+    private suspend fun relocatedPath(manga: SManga): String? {
+        val parts = mangaPath.resolve(manga.url).removePrefix("/novels/").split("/")
+        val oldSource = parts.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return null
+        val novel = json.decodeFromString<NovelDetail>(client.get("$apiUrl/novels/${parts[0]}/", headers, Fetch.XHR).body.string())
+        val sources = novel.sources.orEmpty()
+        val key = sourceKey(oldSource)
+        val source = sources.firstOrNull { it.sourceSlug == oldSource }
+            ?: sources.firstOrNull { sourceKey(it.sourceSlug) == key }
+            ?: sources.firstOrNull { it.sourceName?.let(::sourceKey) == key }
+            ?: return null
+        return "/novels/${novel.slug}/${source.sourceSlug}"
+    }
+
+    private fun sourceKey(slug: String): String = slug.lowercase().replace(COPY_SUFFIX, "").filter { it.isLetterOrDigit() }
 
     private fun parseMangaDetails(response: Response): SManga {
         val novel = json.decodeFromString<NovelDetail>(response.body.string())
@@ -223,8 +269,10 @@ abstract class LnCrawler :
 
     // ======================== Chapters ========================
 
-    private fun buildChapterListUrl(manga: SManga): String {
-        val parts = mangaPath.resolve(manga.url).removePrefix("/novels/").split("/")
+    private fun buildChapterListUrl(manga: SManga): String = buildChapterListUrl(mangaPath.resolve(manga.url))
+
+    private fun buildChapterListUrl(path: String): String {
+        val parts = path.removePrefix("/novels/").split("/")
         val novelSlug = parts[0]
         val sourceSlug = parts.getOrNull(1)
 
@@ -456,7 +504,7 @@ abstract class LnCrawler :
 
     private fun novelToSManga(novel: NovelSearchResult): SManga = SManga.create().apply {
         url = mangaPath.slug(toWebPath("/novels/${novel.preferedSource?.novelSlug ?: novel.slug}/${novel.preferedSource?.sourceSlug ?: ""}"))
-        title = novel.displayTitle!!
+        title = novel.displayTitle ?: novel.slug
         thumbnail_url = resolveCover(novel.preferedSource?.coverMinUrl ?: novel.preferedSource?.coverUrl)
         author = novel.preferedSource?.authors?.firstOrNull()
         description = novel.preferedSource?.synopsis?.let { Jsoup.parse(it).text() }
@@ -525,6 +573,8 @@ abstract class LnCrawler :
         private const val PREF_SOURCE_SELECTION = "source_selection"
         private const val PREF_CACHE_TAGS = "cache_tags"
         private const val PREF_CSRF_TOKEN = "csrf_token"
+        private const val API_HOST = "api.lncrawler.monster"
+        private val COPY_SUFFIX = Regex("""-\d+$""")
     }
 
     // ======================== Data Classes ========================
@@ -578,7 +628,7 @@ abstract class LnCrawler :
 
     @Serializable
     class SourceInfo(
-        val title: String,
+        val title: String? = null,
         @SerialName("source_url") private val sourceUrl: String? = null,
         @SerialName("source_name") val sourceName: String? = null,
         @SerialName("source_slug") val sourceSlug: String,
@@ -602,7 +652,7 @@ abstract class LnCrawler :
     class ChapterInfo(
         private val id: Int? = null,
         @SerialName("chapter_id") val chapterId: Int,
-        val title: String,
+        val title: String = "",
         private val url: String? = null,
         private val volume: Int? = null,
         @SerialName("volume_title") val volumeTitle: String? = null,
