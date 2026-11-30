@@ -51,7 +51,7 @@ class Flight(private val models: Map<String, JsonElement>, private val texts: Ma
 
     companion object {
         private val ELEMENT_FIELDS = listOf("$", "type", "key", "props")
-        private val VINEXT_PUSH_REGEX = Regex("""\.rsc\.push\(("(?:[^"\\]|\\.)*")\)""")
+        private const val RSC_PUSH = ".rsc.push(\""
         private val PUSH_REGEX = Regex("""^\s*self\.__next_f\.push\((\[.*])\)\s*;?\s*$""", RegexOption.DOT_MATCHES_ALL)
         private val ROW_ID_REGEX = Regex("""[0-9a-f]+""")
 
@@ -62,10 +62,23 @@ class Flight(private val models: Map<String, JsonElement>, private val texts: Ma
                     val chunk = jsonInstance.parseToJsonElement(push).jsonArray
                     return@joinToString if (chunk[0].jsonPrimitive.contentOrNull == "1") chunk[1].jsonPrimitive.content else ""
                 }
-                // The site now runs on vinext, which pushes the raw stream as plain strings.
-                VINEXT_PUSH_REGEX.findAll(data).joinToString("") { jsonInstance.parseToJsonElement(it.groupValues[1]).jsonPrimitive.content }
+                rscPushes(data)
             }
             return parseStream(stream)
+        }
+
+        private fun rscPushes(data: String): String = buildString {
+            var start = data.indexOf(RSC_PUSH)
+            while (start != -1) {
+                val open = start + RSC_PUSH.length - 1
+                var pos = open + 1
+                while (pos < data.length && data[pos] != '"') {
+                    pos += if (data[pos] == '\\') 2 else 1
+                }
+                if (pos >= data.length) break
+                append(jsonInstance.parseToJsonElement(data.substring(open, pos + 1)).jsonPrimitive.content)
+                start = data.indexOf(RSC_PUSH, pos + 1)
+            }
         }
 
         private fun parseStream(stream: String): Flight {

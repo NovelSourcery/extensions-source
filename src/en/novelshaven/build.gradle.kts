@@ -6,13 +6,13 @@ plugins {
 
 keiyoushi {
     name = "NovelsHaven"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
 
     source {
         lang = "en"
-        baseUrl = "https://novelshaventranslations.com"
+        baseUrl = "https://novelshaven.com"
     }
 
     deeplink {
