@@ -14,9 +14,12 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
 import kotlinx.serialization.json.JsonElement
+import okhttp3.ConnectionSpec
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.TlsVersion
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -26,6 +29,14 @@ abstract class Quotev :
     NovelSource {
 
     override val supportsLatest = false
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = connectionSpecs(
+        listOf(
+            ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+                .tlsVersions(TlsVersion.TLS_1_2)
+                .build(),
+        ),
+    )
 
     override fun Headers.Builder.configureHeaders(): Headers.Builder = this
         .add("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
