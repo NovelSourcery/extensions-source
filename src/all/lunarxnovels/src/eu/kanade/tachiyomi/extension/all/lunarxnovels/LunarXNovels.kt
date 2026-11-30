@@ -139,7 +139,7 @@ abstract class LunarXNovels :
     private suspend fun fetchChapters(slug: String): List<SChapter> {
         val all = client.get("$API_URL/api/novels/chapters/$slug", Fetch.XHR).parseAs<ChapterListResponse>().chapters
         // Same rule as the site: the legacy list is only used when Lunar has no chapters of its own.
-        if (all.isEmpty()) return if (lang == "all" || lang == "en") fetchLegacyChapters(slug) else emptyList()
+        if (all.isEmpty()) return fetchChapterlessNovel(slug)
 
         val chapters = all.filter { !it.isComingSoon && (lang == "all" || it.language == lang) }
         if (chapters.isEmpty()) return emptyList()
@@ -152,6 +152,23 @@ abstract class LunarXNovels :
                 val locked = isLocked(chapter)
                 if (locked && !showLocked) null else chapter.toSChapter(slug, locked, multiLanguage)
             }
+    }
+
+    private suspend fun fetchChapterlessNovel(slug: String): List<SChapter> {
+        if (lang == "all" || lang == "en") fetchLegacyChapters(slug)?.let { return it }
+
+        val title = client.get("$API_URL/api/novels/title/$slug", Fetch.XHR, ensureSuccess = false)
+        val code = title.code
+        title.close()
+        if (code == 404) {
+            if (lang == "all" || lang == "en") throw Exception("LunarX couldn't load this novel's chapters, try again later")
+            return emptyList()
+        }
+        if (code !in 200..299) throw Exception("HTTP error $code")
+
+        val volumes = client.get("$API_URL/api/novels/$slug/volumes", Fetch.XHR).parseAs<VolumesResponse>().volumes
+        if (volumes.isNotEmpty()) throw Exception("EPUB-only novel, not supported")
+        return emptyList()
     }
 
     private suspend fun fetchLockRule(slug: String, chapters: List<ChapterDto>): (ChapterDto) -> Boolean = coroutineScope {
@@ -194,7 +211,7 @@ abstract class LunarXNovels :
     }
 
     // Legacy chapters are numbered 1..N, with titles[N - 1] as the title of chapter N.
-    private suspend fun fetchLegacyChapters(slug: String): List<SChapter> {
+    private suspend fun fetchLegacyChapters(slug: String): List<SChapter>? {
         val response = client.get("$API_URL/api/novels/chapter-titles?slug=$slug", Fetch.XHR, ensureSuccess = false)
         val titles = if (response.isSuccessful) {
             response.parseAs<LegacyTitlesResponse>().titles
@@ -206,7 +223,7 @@ abstract class LunarXNovels :
         // answers with a 502 here and an "Error fetching novel" placeholder below.
         val count = titles.size.takeIf { it > 0 }
             ?: fetchLegacyNovel(slug)?.chapters?.toIntOrNull()
-            ?: throw Exception("LunarX couldn't load this novel's chapters, try again later")
+            ?: return null
 
         return (count downTo 1).map { number ->
             SChapter.create().apply {

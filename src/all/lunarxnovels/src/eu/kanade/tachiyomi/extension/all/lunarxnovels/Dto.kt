@@ -255,3 +255,8 @@ private fun String?.toStringList(): List<String> {
         split(",").map { it.trim() }
     }.filter { it.isNotBlank() }
 }
+
+@Serializable
+class VolumesResponse(
+    val volumes: List<JsonElement> = emptyList(),
+)
