@@ -94,6 +94,9 @@ abstract class NovelHall :
         return MangasPage(novels, hasNextPage)
     }
 
+    // Older entries may hold absolute urls on the bare host, which no longer serves novel pages.
+    private fun siteUrl(stored: String): String = baseUrl + stored.replace(HOST_PREFIX_REGEX, "")
+
     private fun novelPath(href: String): String? = href.replace(HOST_PREFIX_REGEX, "").takeIf { NOVEL_PATH_REGEX.matches(it) }
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request = if (page <= 1) GET("$baseUrl/lastupdate.html", headers) else buildPopularMangaRequest(page - 1)
@@ -176,7 +179,7 @@ abstract class NovelHall :
 
     protected open fun buildMangaDetailsRequest(manga: SManga): Request {
         val resolved = mangaPathTemplate.resolve(manga.url)
-        val url = if (resolved.startsWith("http")) resolved else baseUrl + resolved
+        val url = siteUrl(resolved)
         return GET(url, headers)
     }
 
@@ -255,9 +258,9 @@ abstract class NovelHall :
         return chapters.reversed()
     }
 
-    override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
+    override fun getMangaUrl(manga: SManga): String = siteUrl(mangaPathTemplate.resolve(manga.url))
 
-    override fun getChapterUrl(chapter: SChapter): String = if (chapter.url.startsWith("http")) chapter.url else baseUrl + chapter.url
+    override fun getChapterUrl(chapter: SChapter): String = siteUrl(chapter.url)
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val manga = SManga.create().apply { this.url = mangaPathTemplate.slug(url.encodedPath) }
@@ -271,7 +274,7 @@ abstract class NovelHall :
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
 
     override suspend fun fetchPageText(page: Page): String {
-        val pageUrl = if (page.url.startsWith("http")) page.url else baseUrl + page.url
+        val pageUrl = siteUrl(page.url)
         val response = client.get(pageUrl, headers, Fetch.DOCUMENT)
         val document = response.asJsoup()
 
