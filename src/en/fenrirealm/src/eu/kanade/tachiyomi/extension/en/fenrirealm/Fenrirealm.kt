@@ -17,6 +17,8 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
+import keiyoushi.network.call
+import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
@@ -375,35 +377,37 @@ abstract class Fenrirealm :
             append(page.url.substringAfterLast('/').removePrefix("chapter-").replace('-', '.'))
         }
 
-        var (chapter, issuedToken) = fetchChapter(apiUrl)
+        // A stale or revoked fr_read cookie makes the chapter API answer 403; the site drops it and mints a fresh one.
+        val (firstChapter, firstToken) = fetchChapter(apiUrl) ?: run {
+            clearReadToken()
+            fetchChapter(apiUrl) ?: throw Exception(VERIFY_MESSAGE)
+        }
+        var chapter = firstChapter
+        var token = firstToken
         if (chapter.contentFormat == "locked") {
             if (chapter.isPaid) throw Exception("This chapter is locked. Unlock it on Fenrir Realm first.")
-            if (!mintReadToken(chapter)) {
-                solveReadChallenge(baseUrl + page.url)
-                if (!mintReadToken(chapter)) throw Exception(VERIFY_MESSAGE)
-            }
-            fetchChapter(apiUrl).let {
-                chapter = it.first
-                issuedToken = it.second
-            }
+            if (!mintReadToken(chapter)) solveReadChallenge(baseUrl + page.url)
+            val (retryChapter, retryToken) = fetchChapter(apiUrl) ?: throw Exception(VERIFY_MESSAGE)
+            chapter = retryChapter
+            token = retryToken
         }
 
         val content = when (chapter.contentFormat) {
             "locked" -> throw Exception(VERIFY_MESSAGE)
-            "encrypted" -> {
-                val token = issuedToken ?: activeReadToken() ?: throw Exception(VERIFY_MESSAGE)
-                chapter.decrypt(token) ?: throw Exception(VERIFY_MESSAGE)
-            }
+            "encrypted" -> listOfNotNull(token, cookieReadToken()).distinct()
+                .firstNotNullOfOrNull(chapter::decrypt)
+                ?: throw Exception(VERIFY_MESSAGE)
             else -> (chapter.content as? JsonPrimitive)?.content.orEmpty()
         }
         return formatChapterContent(content)
     }
 
-    private suspend fun fetchChapter(apiUrl: String): Pair<ChapterDto, String?> {
+    private suspend fun fetchChapter(apiUrl: String): Pair<ChapterDto, String?>? {
         val response = client.get(apiUrl, chapterHeaders, Fetch.XHR, ensureSuccess = false)
         if (!response.isSuccessful) {
             response.close()
             if (response.code == 429) throw Exception(RATE_LIMIT_MESSAGE)
+            if (response.code == 403) return null
             throw Exception("HTTP error ${response.code}")
         }
         val issuedToken = response.header("x-read-token-issued")?.takeIf(String::isNotEmpty)
@@ -417,6 +421,7 @@ abstract class Fenrirealm :
             .build()
     }
 
+    // Succeeds without a captcha only while the current fr_read token still has exchanges left.
     private suspend fun mintReadToken(chapter: ChapterDto): Boolean {
         val target = chapter.remintChapterUuid ?: chapter.remintChapterId?.toString() ?: chapter.uuid ?: chapter.id?.toString() ?: return false
         val response = client.post(
@@ -433,21 +438,28 @@ abstract class Fenrirealm :
         return response.parseAs<ReadTokenDto>().isActive
     }
 
-    private suspend fun activeReadToken(): String? {
-        val response = client.get("$baseUrl/api/read-token", headers, Fetch.XHR, ensureSuccess = false)
-        if (!response.isSuccessful) {
-            response.close()
-            return null
-        }
-        return response.parseAs<ReadTokenDto>().takeIf { it.isActive }?.token
+    private suspend fun clearReadToken() {
+        val request = Request.Builder()
+            .url("$baseUrl/api/read-token")
+            .headers(headers)
+            .delete()
+            .fetch(Fetch.XHR)
+            .build()
+        client.call(request, ensureSuccess = false).close()
+        CookieManager.getInstance().setCookie(baseUrl, "fr_read=; Max-Age=0; Path=/")
     }
 
-    // Lets the site's Turnstile set the fr_read cookie.
+    private fun cookieReadToken(): String? = client.cookieJar.loadForRequest(baseUrl.toHttpUrl())
+        .firstOrNull { it.name == "fr_read" }
+        ?.value
+        ?.takeIf(String::isNotEmpty)
+
+    // The site's reader solves its Cap captcha, mints a token for this chapter and sets the fr_read cookie.
     private suspend fun solveReadChallenge(chapterUrl: String) {
         val cookieManager = CookieManager.getInstance()
         val initialCookie = readCookie(cookieManager)
         runCatching {
-            runWebView<Unit>(timeout = 45.seconds) {
+            runWebView<Unit>(timeout = 60.seconds) {
                 headers["User-Agent"]?.let { userAgent = it }
                 blockImages = true
                 poll {
@@ -462,7 +474,7 @@ abstract class Fenrirealm :
     private fun readCookie(cookieManager: CookieManager): String? = cookieManager.getCookie(baseUrl)
         ?.split(';')
         ?.map(String::trim)
-        ?.firstOrNull { it.startsWith("fr_read=") }
+        ?.firstOrNull { it.startsWith("fr_read=") && it.length > "fr_read=".length }
 
     private fun formatChapterContent(content: String): String {
         val html = runCatching { content.parseAs<TipTapNode>() }.getOrNull()
