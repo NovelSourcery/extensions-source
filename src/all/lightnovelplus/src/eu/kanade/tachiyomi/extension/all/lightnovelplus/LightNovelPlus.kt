@@ -204,7 +204,7 @@ abstract class LightNovelPlus :
         return content.html()
     }
 
-    // Stored urls are the bare novel id; entries saved by the old extension kept "<id>.html" or a whole path.
+    // Stored urls are the bare novel id. Entries saved by the old extension kept "<id>.html" or a whole path.
     private fun String.novelId(): String? = substringBefore('?').trimEnd('/').substringAfterLast('/').removeSuffix(".html").takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
 
     override fun getFilterList(data: JsonElement?): FilterList = FilterList(
