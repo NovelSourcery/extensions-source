@@ -13,11 +13,12 @@ keiyoushi {
     listOf("all", "en", "id", "tl").forEach { language ->
         source {
             lang = language
-            baseUrl = "https://lunarx.to"
+            baseUrl = "https://lunarx.cz"
         }
     }
 
     deeplink {
+        host("lunarx.cz")
         host("lunarx.to")
         path("/novel/..*")
     }

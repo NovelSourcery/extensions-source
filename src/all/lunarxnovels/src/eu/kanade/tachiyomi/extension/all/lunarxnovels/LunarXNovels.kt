@@ -102,7 +102,7 @@ abstract class LunarXNovels :
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/novel/${manga.url}"
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (url.host != baseUrl.toHttpUrl().host) return null
+        if (url.host != baseUrl.toHttpUrl().host && url.host != "lunarx.to") return null
         val segments = url.pathSegments.filter { it.isNotEmpty() }
         if (segments.size < 2 || segments[0] != "novel") return null
         return fetchDetails(segments[1]).apply { this.url = segments[1] }
@@ -300,7 +300,7 @@ abstract class LunarXNovels :
     }
 
     companion object {
-        private const val API_URL = "https://api.lunarx.to"
+        private const val API_URL = "https://api.lunarx.cz"
         private const val PAGE_SIZE = 30
         private const val PREF_SHOW_LOCKED = "pref_show_locked"
         private val AUTH_COOKIE = Regex("""(?:^|;\s*)Authorization=([^;]+)""")
