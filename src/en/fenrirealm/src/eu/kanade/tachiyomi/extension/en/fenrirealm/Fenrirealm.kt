@@ -377,7 +377,7 @@ abstract class Fenrirealm :
             append(page.url.substringAfterLast('/').removePrefix("chapter-").replace('-', '.'))
         }
 
-        // A stale or revoked fr_read cookie makes the chapter API answer 403; the site drops it and mints a fresh one.
+        // A stale or revoked fr_read cookie makes the chapter API answer 403. The site drops it and mints a fresh one.
         val (firstChapter, firstToken) = fetchChapter(apiUrl) ?: run {
             clearReadToken()
             fetchChapter(apiUrl) ?: throw Exception(VERIFY_MESSAGE)
