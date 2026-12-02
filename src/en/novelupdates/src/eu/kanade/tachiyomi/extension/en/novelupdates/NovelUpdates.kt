@@ -45,7 +45,7 @@ abstract class NovelUpdates :
 
     override val supportsLatest = true
 
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(1, 2.seconds)
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(1, 2.seconds) { it.host.endsWith("novelupdates.com") }
 
     // Site's Cloudflare rule allowlists on this client hint alone; without it, the cf_clearance
     // cookie from the WebView challenge solve isn't sufficient on its own for some requests.
