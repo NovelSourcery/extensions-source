@@ -15,7 +15,7 @@ import keiyoushi.source.KeiSource
 import okhttp3.HttpUrl
 import org.jsoup.nodes.Document
 
-// The home page lists the whole catalogue; there is no pagination or server-side search.
+// The home page lists the whole catalogue. There is no pagination or server-side search.
 @Source
 abstract class FaqWiki :
     KeiSource(),
