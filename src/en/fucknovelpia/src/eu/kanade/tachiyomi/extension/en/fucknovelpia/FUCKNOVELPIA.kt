@@ -216,7 +216,7 @@ abstract class FUCKNOVELPIA :
 
     override fun getChapterUrl(chapter: SChapter): String = chapterAbsoluteUrl(chapter.url)
 
-    /** [SChapter.url] is stored as `<hash>/<ch>`; older entries keep the full `/chapter.php?...` path. */
+    /** [SChapter.url] is stored as `<hash>/<ch>`, older entries keep the full `/chapter.php?...` path. */
     private fun chapterAbsoluteUrl(url: String): String = when {
         url.startsWith("http") -> url
         url.contains("chapter.php") -> baseUrl + "/" + url.removePrefix("/")
