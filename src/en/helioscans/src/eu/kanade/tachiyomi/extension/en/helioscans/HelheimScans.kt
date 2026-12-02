@@ -30,10 +30,11 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.util.Locale
 
-// The site moved from helioscans.com to helheimscans.net and its new CMS keeps the old slugs at the root path.
+// Formerly Helio Scans on helioscans.com. The new CMS keeps the old series slugs at the root path and still
+// answers /chapter/<series uid>-<chapter uid>, the old chapter ids, with a redirect to the chapter page.
 // The whole catalogue (novels only) is rendered on /?browse=1.
 @Source
-abstract class HelioScans :
+abstract class HelheimScans :
     KeiSource(),
     NovelSource,
     ConfigurableSource {
@@ -137,9 +138,10 @@ abstract class HelioScans :
 
     private suspend fun fetchChapterList(document: Document): List<SChapter> {
         val list = document.selectFirst("#chapters-list") ?: throw Exception("Chapter list not found")
+        val seriesUid = list.attr("data-series-uid")
         val listUrl = baseUrl.toHttpUrl().newBuilder()
             .addQueryParameter("_chapters_html", "1")
-            .addQueryParameter("series_uid", list.attr("data-series-uid"))
+            .addQueryParameter("series_uid", seriesUid)
             .addQueryParameter("series_slug", list.attr("data-series-slug"))
             .build()
         val rows = client.get(listUrl, headers, Fetch.XHR).parseAs<ChaptersDto>()
@@ -151,7 +153,7 @@ abstract class HelioScans :
             val locked = row.attr("data-ch-locked") == "1"
             if (locked && !showLocked) return@mapNotNull null
             SChapter.create().apply {
-                url = row.attr("data-ch-url").trim('/')
+                url = "$seriesUid-${row.attr("data-ch-uid")}"
                 val label = row.attr("data-ch-label").ifEmpty { row.selectFirst(".ch-title")?.text().orEmpty() }
                 name = if (locked) "🔒 $label" else label
                 chapter_number = CHAPTER_NUMBER_REGEX.find(label)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
@@ -160,16 +162,14 @@ abstract class HelioScans :
         }
     }
 
-    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/${chapter.url}"
+    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/chapter/${chapter.url}"
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, getChapterUrl(chapter)))
 
     override suspend fun fetchPageText(page: Page): String {
-        // Chapters saved before the move were /chapter/<slug>/ on the old domain.
-        val slug = page.url.toHttpUrl().pathSegments.filter { it.isNotEmpty() && it != "chapter" }.last()
-        val document = client.get("$baseUrl/$slug", headers, Fetch.DOCUMENT).asJsoup()
+        val document = client.get(page.url, headers, Fetch.DOCUMENT).asJsoup()
         val pages = document.select("#strip-reader .prose-note")
-        if (pages.isEmpty()) throw Exception("Chapter is locked or unavailable on Helheim Scans")
+        if (pages.isEmpty()) throw Exception("Chapter is locked or unavailable")
         pages.select("script, style, ins").remove()
         return pages.joinToString("\n") { it.html() }
     }
