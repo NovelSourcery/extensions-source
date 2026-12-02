@@ -38,7 +38,7 @@ internal fun nameWithoutNumber(rawName: String, chapterNumber: Float): Pair<Stri
 
 /**
  * Splits a leading "Chapter N" style prefix off [rawName], returning its number and the remaining title. A name
- * that was only the prefix leaves an empty title; the app shows "Chapter N" for it. A repeated number
+ * that was only the prefix leaves an empty title, and the app shows "Chapter N" for it. A repeated number
  * ("Chapter 1: 1. Prologue") is dropped too, but only when punctuation follows it, so "Chapter 7: 7 Days" keeps
  * its title. Volume, book and arc prefixes are kept since the chapter number carries no volume.
  */
