@@ -42,7 +42,7 @@ abstract class PawRead :
 
     // ======================== Popular ========================
 
-    // /list/?sort=...&page=N ignores page; the sort has to be a path segment.
+    // /list/?sort=...&page=N ignores page. The sort has to be a path segment.
     protected open fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/list/click/?page=$page", headers)
 
     override suspend fun getPopularManga(page: Int): MangasPage {
