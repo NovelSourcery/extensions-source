@@ -21,7 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 import java.nio.ByteBuffer
 
-// Listings come from the JSON API; details, chapter lists and chapter text only from the gRPC-web API.
+// Listings come from the JSON API. Details, chapter lists and chapter text only from the gRPC-web API.
 @Source
 abstract class WuxiaWorld :
     KeiSource(),
