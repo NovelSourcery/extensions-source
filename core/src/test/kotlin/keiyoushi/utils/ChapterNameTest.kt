@@ -63,4 +63,13 @@ class ChapterNameTest {
     fun `unset number is filled from the name`() {
         assertEquals("Rain" to 3f, nameWithoutNumber("Chapter 3 - Rain", -1f))
     }
+
+    @Test
+    fun `strip keeps the old prefix behavior`() {
+        assertEquals("Foo", "Chapter 12 - Foo".stripChapterNumberPrefix())
+        assertEquals("Bar", "Ch. 3: Bar".stripChapterNumberPrefix())
+        assertEquals("Rain", "Vol 2: Rain".stripChapterNumberPrefix())
+        assertEquals("Chapter 9", "Chapter 9".stripChapterNumberPrefix())
+        assertEquals("Epilogue", "Epilogue".stripChapterNumberPrefix())
+    }
 }
