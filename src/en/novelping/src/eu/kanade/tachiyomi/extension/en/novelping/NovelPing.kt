@@ -141,7 +141,7 @@ abstract class NovelPing :
             }
         }.filter { it.title.isNotBlank() }
 
-        return MangasPage(mangas, mangas.size >= 20)
+        return MangasPage(mangas, doc.selectFirst(".pagination li.next:not(.disabled)") != null)
     }
 
     // ---------------------------------------------------------------------
