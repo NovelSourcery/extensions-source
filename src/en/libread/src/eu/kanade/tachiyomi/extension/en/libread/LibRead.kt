@@ -68,7 +68,7 @@ abstract class LibRead : ReadNovelFull() {
         }
     }
 
-    // div.pages always carries first/last links; only a real link right after the current page
+    // div.pages always carries first/last links. Only a real link right after the current page
     // (the >> past the last page is javascript:void(0)) means there's a next page.
     override fun popularMangaNextPageSelector() = "div.pages strong + a[href^=/]"
 
