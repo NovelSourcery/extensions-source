@@ -29,7 +29,7 @@ import org.jsoup.nodes.Document
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// manga.url is the "<slug>_<id>" path segment; the chapter list API takes the numeric id.
+// manga.url is the "<slug>_<id>" path segment. The chapter list API takes the numeric id.
 @Source
 abstract class NovelsTime :
     KeiSource(),
