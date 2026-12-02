@@ -310,7 +310,7 @@ abstract class FictionZone :
         return MangasPage(pages.flatMap { it.mangas }.distinctBy { it.url }, pages.any { it.hasNextPage })
     }
 
-    // AI semantic search uses the text query only; the endpoint needs a logged-in token.
+    // AI semantic search uses the text query only. The endpoint needs a logged-in token.
     private suspend fun aiSearch(page: Int, query: String): MangasPage {
         val body = jsonInstance.encodeToJsonElement(AiSearchRequestDto(query, 20, (page - 1) * 20)).jsonObject
         val data = fetchBrowseData(apiRequest("/ai/search", "POST", includeAuth = true, bodyJson = body)) ?: return MangasPage(emptyList(), false)
