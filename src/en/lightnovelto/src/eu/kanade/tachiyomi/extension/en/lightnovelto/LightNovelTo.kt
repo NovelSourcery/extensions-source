@@ -69,7 +69,8 @@ abstract class LightNovelTo :
             }
         }.distinctBy { it.url }
         val nextPage = (page + 1).toString()
-        val hasNextPage = select("a[href*=page=]").any {
+        // Pages past the end are empty but still link to the next page.
+        val hasNextPage = mangas.isNotEmpty() && select("a[href*=page=]").any {
             it.absUrl("href").toHttpUrlOrNull()?.queryParameter("page") == nextPage
         }
         return MangasPage(mangas, hasNextPage)
