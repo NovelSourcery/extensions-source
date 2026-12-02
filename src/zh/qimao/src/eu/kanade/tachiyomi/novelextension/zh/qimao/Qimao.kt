@@ -106,7 +106,7 @@ abstract class Qimao :
     }.getOrNull()
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        val bookId = url.pathSegments.getOrNull(1)?.substringBefore("-") ?: return null
+        val bookId = url.pathSegments.getOrNull(1)?.substringBefore("-")?.substringBefore('_') ?: return null
         val response = client.get("$baseUrl/api/book-detail/main-info?book_id=$bookId", headers, Fetch.XHR, ensureSuccess = false)
         if (!response.isSuccessful) return null
         val detail = response.parseApi<MainInfoResponse>().data.bookDetail
