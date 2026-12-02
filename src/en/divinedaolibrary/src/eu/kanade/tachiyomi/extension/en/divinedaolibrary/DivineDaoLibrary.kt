@@ -1,16 +1,15 @@
 package eu.kanade.tachiyomi.novelextension.en.divinedaolibrary
 
 import eu.kanade.tachiyomi.multisrc.fictioneer.Fictioneer
-import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
-import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.stripChapterNumberPrefix
+import okhttp3.Request
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -19,21 +18,10 @@ abstract class DivineDaoLibrary : Fictioneer() {
     override val browsePage = "stories"
     override val supportsLatest = true
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    // /latest-chapters/ lists chapters, so the same stories repeat over ~2000 pages.
+    override fun buildLatestUpdatesRequest(page: Int): Request {
         val pagePath = if (page == 1) "" else "page/$page/"
-        val response = client.get("$baseUrl/latest-chapters/$pagePath", headers, Fetch.DOCUMENT)
-        val doc = response.asJsoup()
-        val novels = doc.select("a.card__link-list-link[href*=/story/]").mapNotNull { link ->
-            val href = link.attr("href").trimEnd('/')
-            val card = link.parents().firstOrNull { it.selectFirst("img.wp-post-image") != null }
-            SManga.create().apply {
-                setSlugUrl(href)
-                title = link.text()
-                thumbnail_url = card?.selectFirst("img.wp-post-image")?.absUrl("src")
-            }
-        }.distinctBy { it.url }
-        val hasNext = doc.selectFirst("a.next.page-numbers") != null
-        return MangasPage(novels, hasNext)
+        return GET("$baseUrl/$browsePage/$pagePath?orderby=modified&order=desc", headers)
     }
 
     override fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
