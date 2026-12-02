@@ -236,10 +236,8 @@ abstract class FUCKNOVELPIA :
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
 
     // ======================== Page Text (Novel) ========================
-    // Chapter pages sit behind a Cloudflare managed challenge. Going through the app's
-    // CloudflareInterceptor loops forever (the clearance it gets is rejected on the retry), so
-    // chapters skip it and, when challenged, are read from a WebView that solves the challenge
-    // natively like a regular browser.
+    // The app's Cloudflare interceptor loops on chapter pages (its clearance is rejected on retry),
+    // so challenged chapters are read from a WebView instead.
     private val chapterClient: OkHttpClient by lazy {
         client.newBuilder().apply {
             interceptors().removeAll { it.javaClass.simpleName == "CloudflareInterceptor" }
