@@ -55,7 +55,8 @@ abstract class NovelBuddy :
         if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
             return pathOrUrl
         }
-        return "$baseUrl/${pathOrUrl.trimStart('/')}"
+        // Entries saved before the site dropped its /novel/ prefix still carry it and now 404.
+        return "$baseUrl/${pathOrUrl.trimStart('/').removePrefix("novel/")}"
     }
 
     // Browse
@@ -146,12 +147,12 @@ abstract class NovelBuddy :
 
     // Details + Chapters
 
-    override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
+    override fun getMangaUrl(manga: SManga): String = buildUrl(mangaPathTemplate.resolve(manga.url))
 
     private fun buildMangaDetailsRequest(manga: SManga): Request = GET(buildUrl(mangaPathTemplate.resolve(manga.url)), headers)
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        val slug = mangaPathTemplate.slug(url.encodedPath)
+        val slug = mangaPathTemplate.slug(url.encodedPath).removePrefix("novel/")
         val tempManga = SManga.create().apply { this.url = slug }
         val mangaDetailsRequest = buildMangaDetailsRequest(tempManga)
         val response = client.get(mangaDetailsRequest.url, mangaDetailsRequest.headers, Fetch.DOCUMENT, ensureSuccess = false)
