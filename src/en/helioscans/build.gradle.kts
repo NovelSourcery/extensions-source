@@ -6,17 +6,17 @@ plugins {
 
 keiyoushi {
     name = "Helio Scans"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.SAFE
     libVersion = "1.6"
 
     source {
         lang = "en"
-        baseUrl = "https://helioscans.com"
+        baseUrl = "https://helheimscans.net"
     }
 
     deeplink {
-        host("helioscans.com")
-        path("/series/..*")
+        host("helheimscans.net")
+        path("/..*")
     }
 }

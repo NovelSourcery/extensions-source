@@ -17,71 +17,80 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.firstInstanceOrNull
-import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
-import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.toJsonElement
-import keiyoushi.utils.tryParseDate
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// Keyoapp CMS, novels only. The whole catalogue is rendered on /series/, filtering happens client-side.
+// The site moved from helioscans.com to helheimscans.net and its new CMS keeps the old slugs at the root path.
+// The whole catalogue (novels only) is rendered on /?browse=1.
 @Source
 abstract class HelioScans :
     KeiSource(),
     NovelSource,
     ConfigurableSource {
 
-    override val supportsLatest = false
+    override val supportsLatest = true
 
     override val supportsFilterFetching = true
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = MangasPage(fetchNovelCards().map { it.toSManga() }, false)
+    override suspend fun getPopularManga(page: Int): MangasPage = browse("popular", "", null, emptyList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestUpdates(page: Int): MangasPage = browse("latest", "", null, emptyList())
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genres = filters.firstInstanceOrNull<GenreFilter>()?.state.orEmpty().filter { it.state }.map { it.name }
         val status = filters.firstInstanceOrNull<StatusFilter>()?.toValue()
-
-        val mangas = fetchNovelCards()
-            .filter { card ->
-                card.attr("title").contains(query.trim(), ignoreCase = true) &&
-                    (status == null || card.attr("data-status").equals(status, ignoreCase = true)) &&
-                    card.tags().let { tags -> genres.all { genre -> tags.any { it.equals(genre, ignoreCase = true) } } }
-            }
-            .map { it.toSManga() }
-        return MangasPage(mangas, false)
+        return browse(null, query.trim(), status, genres)
     }
 
-    private suspend fun fetchNovelCards(): List<Element> = client.get("$baseUrl/series/", headers, Fetch.DOCUMENT).asJsoup()
-        .select("#searched_series_page > button")
-        .filter { it.attr("data-type").equals("novel", ignoreCase = true) }
+    private suspend fun browse(sort: String?, query: String, status: String?, genres: List<String>): MangasPage {
+        val cards = fetchNovelCards(sort, query).filter { card ->
+            (status == null || card.attr("data-status").equals(status, ignoreCase = true)) &&
+                card.tags().let { tags -> genres.all { genre -> tags.any { it.equals(genre, ignoreCase = true) } } }
+        }
+        return MangasPage(cards.map { it.toSManga() }, false)
+    }
 
-    private fun Element.tags(): List<String> = runCatching { attr("tags").replace("___", "'").parseAs<List<String>>() }.getOrDefault(emptyList())
+    private suspend fun fetchNovelCards(sort: String? = null, query: String = ""): List<Element> {
+        val url = baseUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("browse", "1")
+            .apply {
+                sort?.let { addQueryParameter("sort", it) }
+                if (query.isNotEmpty()) addQueryParameter("q", query)
+            }
+            .build()
+        return client.get(url, headers, Fetch.DOCUMENT).asJsoup()
+            .select("a[data-type][data-status]")
+            .filter { it.attr("data-type").equals("novel", ignoreCase = true) }
+    }
+
+    private fun Element.tags(): List<String> = select("span.rounded-full").map { it.text().trim() }
 
     private fun Element.toSManga(): SManga = SManga.create().apply {
-        val link = selectFirst("a[href*=\"/series/\"]")!!
-        url = link.attr("href").substringAfter("/series/").trimEnd('/')
-        title = attr("title").trim().ifEmpty { link.attr("title") }
-        thumbnail_url = selectFirst("[style*=background-image]")?.backgroundImage()
+        url = attr("href").trim('/')
+        title = selectFirst("h2")!!.text()
+        thumbnail_url = selectFirst("img")?.let { it.absUrl("data-src").ifEmpty { it.absUrl("src") } }
     }
 
-    override fun getMangaUrl(manga: SManga): String = "$baseUrl/series/${manga.url}/"
+    override fun getMangaUrl(manga: SManga): String = "$baseUrl/${manga.url}"
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (url.pathSegments.firstOrNull() != "series") return null
-        val slug = url.pathSegments.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return null
-        val document = client.get("$baseUrl/series/$slug/", headers, Fetch.DOCUMENT).asJsoup()
+        // Entries saved before the move were /series/<slug>.
+        val slug = url.pathSegments.filter { it.isNotEmpty() }.let { if (it.firstOrNull() == "series") it.drop(1) else it }
+            .singleOrNull() ?: return null
+        val document = client.get("$baseUrl/$slug", headers, Fetch.DOCUMENT).asJsoup()
+        if (document.selectFirst("#chapters-list") == null) return null
         return parseMangaDetails(document).apply { this.url = slug }
     }
 
@@ -92,94 +101,83 @@ abstract class HelioScans :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val document = client.get(getMangaUrl(manga), headers, Fetch.DOCUMENT).asJsoup()
-        return SMangaUpdate(parseMangaDetails(document), parseChapterList(document))
+        val details = if (fetchDetails) parseMangaDetails(document) else manga
+        val chapterList = if (fetchChapters) fetchChapterList(document) else chapters
+        return SMangaUpdate(details, chapterList)
     }
 
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
-        title = document.selectFirst("div.grid > h1")!!.text()
-        thumbnail_url = document.selectFirst("div[style*=photoURL]")?.backgroundImage()
-        author = document.infoField("Author")
-        artist = document.infoField("Artist")
+        title = document.selectFirst("h1.l2-title")!!.text()
+        thumbnail_url = document.selectFirst(".l2-poster img")?.let { it.absUrl("data-src").ifEmpty { it.absUrl("src") } }
+            ?: document.selectFirst("meta[property=og:image]")?.attr("content")
+        author = document.selectFirst(".l2-by")?.text()?.removePrefix("By")
+            ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() && it != "N/A" }?.distinct()
+            ?.joinToString()?.ifEmpty { null }
 
-        val type = document.infoField("Type")?.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
-        val statusText = document.infoField("Status")
+        // "Novel · Fantasy · Ongoing"
+        val meta = document.selectFirst(".l2-meta")?.text()?.split('·', '•')?.map { it.trim() }.orEmpty()
+        val statusText = meta.lastOrNull()
         status = when (statusText?.lowercase()) {
             "ongoing", "upcoming" -> SManga.ONGOING
             "completed" -> SManga.COMPLETED
-            "dropped" -> SManga.CANCELLED
-            "paused", "hiatus" -> SManga.ON_HIATUS
+            "dropped", "cancelled" -> SManga.CANCELLED
+            "paused", "hiatus", "on hold" -> SManga.ON_HIATUS
             else -> SManga.UNKNOWN
         }
-        genre = (listOfNotNull(type) + document.select("div:has(> h1) a[href*=\"genre=\"]").map { it.text().trim(',', ' ') })
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .joinToString()
+        genre = document.select(".l2-tagline a").map { it.text().trim() }.filter { it.isNotEmpty() }.distinct().joinToString()
 
-        val altTitles = document.select("div.font-medium:containsOwn(Alternative titles) + div span")
-            .map { it.text() }
-            .filter { it.isNotEmpty() && it != "No alternative titles." }
-        setAltTitles(altTitles)
-
-        val synopsis = (
-            document.selectFirst("div.font-bold:containsOwn(Synopsis) + div p")
-                ?: document.selectFirst("#expand_content p")
-            )?.formattedText()
-
+        val synopsis = document.selectFirst("#series-desc")?.wholeText()?.trim()
+            ?: document.selectFirst("meta[name=description]")?.attr("content")
         description = buildString {
             synopsis?.takeIf { it.isNotEmpty() }?.let { append(it).append("\n\n") }
-            type?.let { append("Type: ").append(it).append("\n") }
-            statusText?.let { append("Status: ").append(it.replaceFirstChar { c -> c.titlecase(Locale.ENGLISH) }).append("\n") }
-            document.infoField("Updated")?.let { append("Updated: ").append(it).append("\n") }
-            document.infoField("Created")?.let { append("Created: ").append(it).append("\n") }
-            if (altTitles.isNotEmpty()) {
-                append("\nAlternative Titles:\n")
-                altTitles.joinTo(this, "\n") { "• $it" }
-            }
+            meta.firstOrNull()?.takeIf { it.isNotEmpty() }?.let { append("Type: ").append(it).append("\n") }
+            statusText?.takeIf { it.isNotEmpty() }?.let { append("Status: ").append(it.replaceFirstChar { c -> c.titlecase(Locale.ENGLISH) }) }
         }.trim().ifEmpty { null }
     }
 
-    private fun Document.infoField(label: String): String? = selectFirst("div.font-medium:has(> span:containsOwn($label)) + div")
-        ?.text()
-        ?.takeIf { it.isNotEmpty() && it != "N/A" }
+    private suspend fun fetchChapterList(document: Document): List<SChapter> {
+        val list = document.selectFirst("#chapters-list") ?: throw Exception("Chapter list not found")
+        val listUrl = baseUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("_chapters_html", "1")
+            .addQueryParameter("series_uid", list.attr("data-series-uid"))
+            .addQueryParameter("series_slug", list.attr("data-series-slug"))
+            .build()
+        val rows = client.get(listUrl, headers, Fetch.XHR).parseAs<ChaptersDto>()
+            .takeIf { it.success }?.rowsHtml
+            ?: throw Exception("Could not load the chapter list")
 
-    private fun parseChapterList(document: Document): List<SChapter> {
         val showLocked = preferences.getBoolean(PREF_SHOW_LOCKED, false)
-        val elements = document.select("#chapters > :is(a, div):not(:has(.text-sm span:matches(Upcoming)))")
-        return elements
-            .mapIndexedNotNull { index, element ->
-                val locked = element.selectFirst(PAID_SELECTOR) != null
-                if (locked && !showLocked) return@mapIndexedNotNull null
-                val link = element.selectFirst("a[href*=\"/chapter/\"]") ?: return@mapIndexedNotNull null
-                SChapter.create().apply {
-                    url = link.attr("href").substringAfter("/chapter/").trimEnd('/')
-                    val title = element.selectFirst(".text-sm")?.text() ?: link.attr("title")
-                    name = if (locked) "🔒 $title" else title
-                    // The site's chapter anchors have an unclosed class attribute, so the "c" attribute is unreliable.
-                    chapter_number = CHAPTER_NUMBER_REGEX.find(title)?.groupValues?.get(1)?.toFloatOrNull()
-                        ?: link.attr("c").toFloatOrNull()
-                        ?: (elements.size - index).toFloat()
-                    date_upload = dateFormat.tryParseDate(link.attr("d").ifEmpty { element.selectFirst(".text-xs")?.text() })
-                }
+        return Jsoup.parseBodyFragment(rows, baseUrl).select("a.chapter-row[data-ch-url]").mapNotNull { row ->
+            val locked = row.attr("data-ch-locked") == "1"
+            if (locked && !showLocked) return@mapNotNull null
+            SChapter.create().apply {
+                url = row.attr("data-ch-url").trim('/')
+                val label = row.attr("data-ch-label").ifEmpty { row.selectFirst(".ch-title")?.text().orEmpty() }
+                name = if (locked) "🔒 $label" else label
+                chapter_number = CHAPTER_NUMBER_REGEX.find(label)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+                date_upload = row.attr("data-ch-date").toLongOrNull()?.times(1000) ?: 0L
             }
-            .sortedByDescending { it.chapter_number }
+        }
     }
 
-    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/chapter/${chapter.url}/"
+    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/${chapter.url}"
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, getChapterUrl(chapter)))
 
     override suspend fun fetchPageText(page: Page): String {
-        val document = client.get(page.url, headers, Fetch.DOCUMENT).asJsoup()
-        val content = document.selectFirst("#pages div[novel-reader-option]")
-            ?: throw Exception("Chapter is locked or unavailable on Helio Scans")
-        content.select("script, style, ins").remove()
-        return content.html()
+        // Chapters saved before the move were /chapter/<slug>/ on the old domain.
+        val slug = page.url.toHttpUrl().pathSegments.filter { it.isNotEmpty() && it != "chapter" }.last()
+        val document = client.get("$baseUrl/$slug", headers, Fetch.DOCUMENT).asJsoup()
+        val pages = document.select("#strip-reader .prose-note")
+        if (pages.isEmpty()) throw Exception("Chapter is locked or unavailable on Helheim Scans")
+        pages.select("script, style, ins").remove()
+        return pages.joinToString("\n") { it.html() }
     }
 
     override suspend fun fetchFilterData(): JsonElement {
         val cards = fetchNovelCards()
         return FilterDataDto(
-            genres = cards.flatMap { it.tags() }.map { it.trim() }.filter { it.isNotEmpty() }
+            genres = cards.flatMap { it.tags() }.filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase() }.sortedBy { it.lowercase() },
             statuses = cards.map { it.attr("data-status").lowercase() }.filter { it.isNotEmpty() }.distinct().sorted(),
         ).toJsonElement()
@@ -210,19 +208,17 @@ abstract class HelioScans :
         }.also(screen::addPreference)
     }
 
-    private fun Element.backgroundImage(): String? = IMG_REGEX.find(attr("style"))?.groupValues?.get(1)
-        ?.toHttpUrlOrNull()
-        // wsrv.nl resizes on the fly, the listing default of 300px is too blurry for covers
-        ?.newBuilder()?.setQueryParameter("w", "480")?.build()?.toString()
-
     companion object {
         private val CHAPTER_NUMBER_REGEX = Regex("""(?i)\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)""")
         private const val PREF_SHOW_LOCKED = "show_locked_chapters"
-        private const val PAID_SELECTOR = "img[alt~=Coin]"
-        private val IMG_REGEX = Regex("""url\(['"]?([^'")]+)""")
-        private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
     }
 }
+
+@Serializable
+private class ChaptersDto(
+    val success: Boolean = false,
+    @SerialName("rows_html") val rowsHtml: String? = null,
+)
 
 @Serializable
 private class FilterDataDto(
