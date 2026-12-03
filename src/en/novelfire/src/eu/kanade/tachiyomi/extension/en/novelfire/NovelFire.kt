@@ -956,7 +956,7 @@ abstract class NovelFire :
     private class TagFilter(tags: List<TagTriState>) : Filter.Group<TagTriState>("Tags", tags)
 
     companion object {
-        private val fullChapterPathRegex = Regex("""novel/([^/]+)/chapter-(\d+)""")
+        private val fullChapterPathRegex = Regex("""(?:novel|book)/([^/]+)/chapter-(\d+)""")
         private val compactChapterPathRegex = Regex("""([^/]+)/(\d+)""")
         private const val TAG = "NovelFire"
         private const val CHAPTERS_PER_PAGE = 100
