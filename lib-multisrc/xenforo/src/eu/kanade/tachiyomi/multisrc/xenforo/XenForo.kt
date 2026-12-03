@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.multisrc.xenforo
 
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -9,11 +10,13 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.Jsoup
@@ -21,12 +24,15 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.time.Duration.Companion.seconds
 
 abstract class XenForo :
     KeiSource(),
     NovelSource {
 
     override val supportsLatest = false
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(1, 1.seconds)
 
     protected open val reverseChapters: Boolean = false
 
@@ -188,7 +194,7 @@ abstract class XenForo :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val response = client.newCall(buildMangaDetailsRequest(manga)).execute()
-        val doc = response.asJsoup()
+        val doc = fetchThreadmarksPage(response)
 
         val updatedManga = if (fetchDetails) parseMangaDetails(doc) else manga
         val updatedChapters = if (fetchChapters) fetchAllChapters(doc, response.request.url.toString()) else chapters
@@ -269,13 +275,23 @@ abstract class XenForo :
         // Fetch remaining pages
         val baseThreadUrl = firstUrl.substringBefore("/threadmarks")
         for (page in 2..totalPages) {
-            val pageDoc = client.newCall(
-                GET("$baseThreadUrl/threadmarks?per_page=200&page=$page", headers),
-            ).execute().asJsoup()
+            val pageDoc = fetchThreadmarksPage(
+                client.newCall(GET("$baseThreadUrl/threadmarks?per_page=200&page=$page", headers)).execute(),
+            )
             chapters.addAll(parseChapters(pageDoc, page))
         }
 
         return if (reverseChapters) chapters.reversed() else chapters
+    }
+
+    private fun fetchThreadmarksPage(response: Response): Document {
+        if (!response.isSuccessful) {
+            response.close()
+            throw HttpException(response.code)
+        }
+        val doc = response.asJsoup()
+        if (doc.selectFirst(".threadmarkListingHeader") == null) throw Exception("Blocked by site protection, open in WebView")
+        return doc
     }
 
     private fun parseChapters(doc: Document, page: Int): List<SChapter> {
