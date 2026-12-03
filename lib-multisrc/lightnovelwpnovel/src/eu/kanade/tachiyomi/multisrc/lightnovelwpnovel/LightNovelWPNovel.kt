@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.multisrc.lightnovelwpnovel
 
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -150,12 +151,29 @@ abstract class LightNovelWPNovel :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         // Details and the chapter list both live on the same novel page - fetch it once.
-        val doc = client.newCall(buildMangaDetailsRequest(manga)).execute().asJsoup()
+        val doc = fetchNovelPage(buildMangaDetailsRequest(manga))
 
         val updatedManga = if (fetchDetails) parseMangaDetails(doc) else manga
         val updatedChapters = if (fetchChapters) parseChapterList(doc) else chapters
 
         return SMangaUpdate(updatedManga, updatedChapters)
+    }
+
+    protected fun fetchNovelPage(request: Request): Document = client.newCall(request).execute().use { response ->
+        val doc = response.asJsoup()
+        checkBlocked(doc)
+        if (!response.isSuccessful) throw HttpException(response.code)
+        doc
+    }
+
+    protected fun checkBlocked(doc: Document) {
+        val title = doc.title().trim()
+        if (blockedTitles.any { title.equals(it, ignoreCase = true) } ||
+            title.contains("Cloudflare", ignoreCase = true) ||
+            doc.selectFirst("#challenge-form, #cf-wrapper, #challenge-running") != null
+        ) {
+            throw Exception("Blocked by site protection, open in WebView")
+        }
     }
 
     protected open fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
@@ -265,7 +283,7 @@ abstract class LightNovelWPNovel :
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga {
         val manga = SManga.create().apply { this.url = mangaPathTemplate.slug(url.encodedPath) }
-        val doc = client.newCall(buildMangaDetailsRequest(manga)).execute().asJsoup()
+        val doc = fetchNovelPage(buildMangaDetailsRequest(manga))
         return parseMangaDetails(doc).apply { this.url = manga.url }
     }
 
@@ -275,6 +293,7 @@ abstract class LightNovelWPNovel :
         val response = client.newCall(GET(baseUrl + page.url, headers)).execute()
         val html = response.body.string()
         val doc = Jsoup.parse(html)
+        checkBlocked(doc)
 
         // Remove unwanted elements first
         doc.select(
@@ -361,6 +380,16 @@ abstract class LightNovelWPNovel :
     }
 
     protected fun Response.asJsoup(): Document = Jsoup.parse(body.string())
+
+    private val blockedTitles = listOf(
+        "Account Suspended",
+        "Just a moment...",
+        "Attention Required!",
+        "Access denied",
+        "Security check",
+        "Please wait...",
+        "DDoS-Guard",
+    )
 
     private class StatusFilter :
         Filter.Select<String>(
