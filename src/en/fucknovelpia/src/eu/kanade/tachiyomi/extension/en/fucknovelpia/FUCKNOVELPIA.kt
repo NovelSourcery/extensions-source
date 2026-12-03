@@ -18,6 +18,8 @@ import keiyoushi.utils.SlugPath
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
 import keiyoushi.utils.setNameWithoutNumber
+import keiyoushi.utils.tryParseDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -25,7 +27,7 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import java.text.SimpleDateFormat
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
@@ -236,8 +238,8 @@ abstract class FUCKNOVELPIA :
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
 
     // ======================== Page Text (Novel) ========================
-    // The app's Cloudflare interceptor loops on chapter pages (its clearance is rejected on retry),
-    // so challenged chapters are read from a WebView instead.
+    // The Cloudflare interceptor can loop on chapter pages (its clearance is rejected on retry),
+    // so a challenge is tried with it once and then read from a WebView.
     private val chapterClient: OkHttpClient by lazy {
         client.newBuilder().apply {
             interceptors().removeAll { it.javaClass.simpleName == "CloudflareInterceptor" }
@@ -251,7 +253,10 @@ abstract class FUCKNOVELPIA :
             response.isSuccessful -> response.body.string()
             response.code == 403 && response.header("cf-mitigated").equals("challenge", ignoreCase = true) -> {
                 response.close()
-                fetchChapterHtmlViaWebView(url)
+                runCatching { client.get(url, headers, Fetch.DOCUMENT).body.string() }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    fetchChapterHtmlViaWebView(url)
+                }
             }
             else -> {
                 response.close()
@@ -293,7 +298,10 @@ abstract class FUCKNOVELPIA :
             }
             loadUrl(url)
         }
-    }.getOrElse { throw Exception("Couldn't pass the Cloudflare check. Open the chapter in WebView, then retry.") }
+    }.getOrElse { error ->
+        if (error is CancellationException) throw error
+        throw Exception("Couldn't pass the Cloudflare check. Open the chapter in WebView, then retry.")
+    }
 
     // ======================== Filters ========================
 
@@ -378,27 +386,9 @@ abstract class FUCKNOVELPIA :
     }
 
     companion object {
+        private val DATE_FORMATS = listOf("yyyy-MM-dd", "MM/dd/yyyy", "dd MMM yyyy").map { DateTimeFormatter.ofPattern(it, Locale.US) }
         private const val CONTENT_SELECTOR = "div.reader, div.chapter-content, div.content, div.chapter-body"
     }
 
-    private fun parseDate(dateStr: String): Long {
-        return try {
-            val formats = listOf(
-                SimpleDateFormat("yyyy-MM-dd", Locale.US),
-                SimpleDateFormat("MM/dd/yyyy", Locale.US),
-                SimpleDateFormat("dd MMM yyyy", Locale.US),
-            )
-
-            for (format in formats) {
-                try {
-                    return format.parse(dateStr)?.time ?: 0
-                } catch (e: Exception) {
-                    // Continue to next format
-                }
-            }
-            0
-        } catch (e: Exception) {
-            0
-        }
-    }
+    private fun parseDate(dateStr: String): Long = DATE_FORMATS.firstNotNullOfOrNull { format -> format.tryParseDate(dateStr).takeIf { it != 0L } } ?: 0L
 }
