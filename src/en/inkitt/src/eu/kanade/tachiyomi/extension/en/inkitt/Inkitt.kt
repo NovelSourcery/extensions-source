@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
@@ -29,6 +30,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
@@ -43,6 +45,8 @@ abstract class Inkitt :
     override val supportsLatest = true
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(2)
 
     private val preferences: SharedPreferences =
         getPreferences()
@@ -96,23 +100,6 @@ abstract class Inkitt :
             tags
         } catch (_: Exception) {
             emptyList()
-        }
-    }
-
-    private fun learnTagsFromPills(pills: List<String>) {
-        if (pills.isEmpty()) return
-        val cache = getCachedTags().toMutableMap()
-        val discovered = cache.getOrDefault("_discovered", emptyList()).toMutableList()
-        var changed = false
-        for (pill in pills) {
-            if (discovered.none { it.second.equals(pill, ignoreCase = true) }) {
-                discovered.add(0 to pill)
-                changed = true
-            }
-        }
-        if (changed) {
-            cache["_discovered"] = discovered
-            saveCachedTags(cache)
         }
     }
 
@@ -257,71 +244,36 @@ abstract class Inkitt :
         val doc = client.get(request.url, request.headers, Fetch.DOCUMENT).asJsoup()
 
         val updatedManga = if (fetchDetails) parseMangaDetails(doc) else manga
-        val updatedChapters = if (fetchChapters) parseChapterList(doc) else chapters
+        val updatedChapters = if (fetchChapters) parseChapterList(doc, request.url.toString()) else chapters
 
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
     private fun parseMangaDetails(doc: Document): SManga {
-        // Extract pills from globalData.storyPills JavaScript variable
-        val pills = mutableListOf<String>()
-        doc.select("script").forEach { script ->
-            val data = script.data()
-            val pillsMatch = Regex("""globalData\.storyPills\s*=\s*(\[.*?]);""", RegexOption.DOT_MATCHES_ALL).find(data)
-            if (pillsMatch != null) {
-                try {
-                    val pillsArray = json.parseToJsonElement(pillsMatch.groupValues[1]).jsonArray
-                    pillsArray.forEach { pill ->
-                        pill.jsonObject["name"]?.jsonPrimitive?.content?.let { pills.add(it) }
-                    }
-                } catch (_: Exception) {}
-            }
+        val html = doc.html()
+        val info = doc.select("dl").associate { dl ->
+            dl.selectFirst("dt")?.text().orEmpty() to dl.selectFirst("dd")
         }
-        learnTagsFromPills(pills)
-
-        // Parse structured data from React component
-        val storyData = parseStoryDetailsJson(doc)
-
-        val genre = storyData?.get("genres")?.jsonArray
-            ?.joinToString { it.jsonObject["name"]?.jsonPrimitive?.content ?: it.jsonPrimitive.content } ?: ""
-        val author = storyData?.get("author")?.jsonObject?.get("name")?.jsonPrimitive?.content
-            ?: doc.selectFirst("[id^=StoryDetails-react-component]")?.let { block ->
-                block.selectFirst("dt:contains(Author) + dd a")?.text()
-            } ?: ""
-        val statusText = storyData?.get("storyStatus")?.jsonPrimitive?.content
-            ?: storyData?.get("story_status")?.jsonPrimitive?.content
-        val ageRating = storyData?.get("ageRating")?.jsonPrimitive?.content ?: ""
-
-        val allTags = if (pills.isNotEmpty()) "$genre, ${pills.joinToString()}" else genre
+        val statusText = STORY_STATUS_REGEX.find(html)?.groupValues?.get(1)
+        val ageRating = info["Age Rating"]?.text().orEmpty()
 
         return SManga.create().apply {
-            title = storyData?.get("title")?.jsonPrimitive?.content
-                ?: doc.selectFirst("h1")?.text()
-                ?: doc.selectFirst("meta[property=og:title]")?.attr("content") ?: ""
-            this.author = author
+            title = doc.selectFirst("h1")?.text()
+                ?: doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()
+            author = doc.selectFirst("#storyAuthor")?.text() ?: info["Author"]?.text()
             description = buildString {
-                val summary = storyData?.get("blurb")?.jsonPrimitive?.content
-                    ?: doc.selectFirst("p.story-summary")?.text()
+                val summary = doc.selectFirst("[data-quotable=summary]")?.wholeText()?.trim()
+                    ?: doc.selectFirst("meta[property=og:description]")?.attr("content")
                 summary?.let { append(it) }
                 if (ageRating.isNotBlank()) append("\n\nAge Rating: $ageRating")
             }
-            this.genre = allTags
+            genre = info["Genre"]?.select("a")?.joinToString { it.text() }
             thumbnail_url = doc.selectFirst("meta[property=og:image]")?.attr("content")
-            this.status = when {
+            status = when {
                 statusText?.contains("complete", ignoreCase = true) == true -> SManga.COMPLETED
-                statusText?.contains("ongoing", ignoreCase = true) == true -> SManga.ONGOING
+                statusText?.contains("progress", ignoreCase = true) == true -> SManga.ONGOING
                 else -> SManga.UNKNOWN
             }
-        }
-    }
-
-    private fun parseStoryDetailsJson(doc: Document): JsonObject? {
-        val scriptEl = doc.selectFirst("script.js-react-on-rails-component[data-component-name=StoryDetails]")
-            ?: return null
-        return try {
-            json.parseToJsonElement(scriptEl.data()).jsonObject
-        } catch (_: Exception) {
-            null
         }
     }
 
@@ -329,38 +281,32 @@ abstract class Inkitt :
 
     // region Chapters
 
-    private fun parseChapterList(doc: Document): List<SChapter> {
-        // Try HTML chapter dropdown first (may exist on some pages)
-        val chapterElements = doc.select("a.chapter-link, a[class*=chapter-link]")
+    private fun parseChapterList(doc: Document, storyUrl: String): List<SChapter> {
+        val storyId = storyUrl.substringAfter("/stories/").substringBefore("/").substringBefore("?")
+        val chapterElements = doc.select("ul[role=listbox] li[role=option] a[href^=\"/stories/$storyId/chapters/\"]")
+            .distinctBy { it.attr("href") }
         if (chapterElements.isNotEmpty()) {
             return chapterElements.mapIndexed { index, el ->
                 SChapter.create().apply {
-                    val nr = el.selectFirst(".chapter-nr, [class*=chapter-nr]")?.text() ?: "${index + 1}"
-                    val chTitle = el.selectFirst(".chapter-title, [class*=chapter-title]")?.text() ?: ""
-                    name = if (chTitle.isNotBlank()) "$nr. $chTitle" else "Chapter $nr"
-                    url = el.attr("href").removePrefix(baseUrl)
+                    val spans = el.select("span")
+                    val nr = spans.firstOrNull()?.text()?.takeIf { it.isNotBlank() } ?: "${index + 1}"
+                    val chTitle = spans.getOrNull(1)?.text().orEmpty()
+                    name = chTitle.ifBlank { "Chapter $nr" }
+                    url = el.attr("href")
                     chapter_number = nr.toFloatOrNull() ?: (index + 1).toFloat()
                 }
             }.reversed()
         }
 
-        // Fallback: parse chapter count from React component JSON and generate chapter URLs
-        val storyData = parseStoryDetailsJson(doc)
-        if (storyData != null) {
-            val chaptersCount = storyData["chaptersCount"]?.jsonPrimitive?.int
-                ?: storyData["chapters_count"]?.jsonPrimitive?.int ?: 0
-            val storyId = storyData["storyId"]?.jsonPrimitive?.content
-                ?: storyData["id"]?.jsonPrimitive?.content ?: ""
-
-            if (chaptersCount > 0 && storyId.isNotBlank()) {
-                return (1..chaptersCount).map { n ->
-                    SChapter.create().apply {
-                        name = "Chapter $n"
-                        url = "/stories/$storyId/chapters/$n"
-                        chapter_number = n.toFloat()
-                    }
-                }.reversed()
-            }
+        val chaptersCount = CHAPTERS_COUNT_REGEX.find(doc.html())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (chaptersCount > 0 && storyId.isNotBlank()) {
+            return (1..chaptersCount).map { n ->
+                SChapter.create().apply {
+                    name = "Chapter $n"
+                    url = "/stories/$storyId/chapters/$n"
+                    chapter_number = n.toFloat()
+                }
+            }.reversed()
         }
 
         return emptyList()
@@ -384,7 +330,7 @@ abstract class Inkitt :
     override suspend fun fetchPageText(page: Page): String {
         val doc = client.get(if (page.url.startsWith("http")) page.url else baseUrl + page.url, headers, Fetch.DOCUMENT).asJsoup()
         val content = doc.selectFirst("div#chapterText") ?: return ""
-        content.select("script, ins, .adsbygoogle").remove()
+        content.select("script, ins, .adsbygoogle, button").remove()
         return content.html()
     }
 
@@ -497,6 +443,8 @@ abstract class Inkitt :
 
     companion object {
         private const val PREF_TAG_CACHE = "inkitt_tag_cache"
+        private val STORY_STATUS_REGEX = Regex("""storyStatus\\*":\\*"(\w+)""")
+        private val CHAPTERS_COUNT_REGEX = Regex("""chaptersCount\\*":(\d+)""")
 
         private val STORY_TYPES = listOf(
             "All" to "",
