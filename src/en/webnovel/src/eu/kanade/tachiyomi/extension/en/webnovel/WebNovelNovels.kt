@@ -356,12 +356,12 @@ abstract class WebNovelNovels :
         fetchChapters: Boolean,
     ): SMangaUpdate = coroutineScope {
         val detailsDeferred = if (fetchDetails) {
-            async { parseMangaDetails(client.get(mangaPath.absolute(baseUrl, manga.url), headers, Fetch.DOCUMENT)) }
+            async { parseMangaDetails(client.get(novelUrl(manga), headers, Fetch.DOCUMENT)) }
         } else {
             null
         }
         val chaptersDeferred = if (fetchChapters) {
-            async { parseChapterList(client.get(mangaPath.absolute(baseUrl, manga.url) + "/catalog", headers, Fetch.DOCUMENT)) }
+            async { parseChapterList(client.get(novelUrl(manga) + "/catalog", headers, Fetch.DOCUMENT)) }
         } else {
             null
         }
@@ -444,11 +444,14 @@ abstract class WebNovelNovels :
         private const val PREF_EXCLUDE_LOCKED = "webnovel_exclude_locked"
         private const val PREF_DEFAULT_SEARCH_TYPE = "webnovel_default_search_type"
         private const val PREF_USER_AGENT = "webnovel_user_agent"
+        private val RAW_PERCENT_REGEX = Regex("%(?![0-9A-Fa-f]{2})")
         private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
     }
 
     // Pages - novel content - return single page with chapter URL for text fetching
-    override fun getMangaUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
+    override fun getMangaUrl(manga: SManga): String = novelUrl(manga)
+
+    private fun novelUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url).replace(RAW_PERCENT_REGEX, "%25")
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val response = client.get(url.toString(), headers, Fetch.DOCUMENT, ensureSuccess = false)
