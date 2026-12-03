@@ -744,12 +744,10 @@ abstract class BrightNovels :
         return inertiaRequest(url)
     }
 
-    private suspend fun fetchChapterObjectsFromEndpoint(seriesSlug: String, premium: Boolean): List<JsonElement> = try {
+    private suspend fun fetchChapterObjectsFromEndpoint(seriesSlug: String, premium: Boolean): List<JsonElement> {
         val request = chapterEndpointRequest(seriesSlug, premium)
         val response = client.get(request.url, request.headers, Fetch.XHR)
-        parseChapterObjectsFromBody(response.body.string(), response.headers)
-    } catch (_: Exception) {
-        emptyList()
+        return parseChapterObjectsFromBody(response.body.string(), response.headers)
     }
 
     private fun seriesRequest(page: Int, baseParams: Map<String, String>): Request {
