@@ -23,7 +23,10 @@ import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -191,9 +194,9 @@ abstract class PenguinSquad :
     )
 
     private fun parseChapterList(doc: org.jsoup.nodes.Document): List<SChapter> {
-        // The full chapter list (free + premium) is embedded in the page's
-        // RSC flight data as {"novelSlug": ..., "chapters": [...]}.
-        val dto = doc.extractNextJs<ChapterListDto>()
+        val dto = doc.extractNextJs<ChapterListDto> {
+            it is JsonObject && it["novelSlug"] is JsonPrimitive && it["chapters"] is JsonArray
+        }
             ?: throw Exception("Could not find chapter list in page data")
 
         return dto.chapters
