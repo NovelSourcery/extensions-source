@@ -336,7 +336,8 @@ abstract class ReadNovelMtl :
             }
         }.distinctBy { it.url }
 
-        val hasNextPage = document.selectFirst(".pagination li:has(a:contains(Next))") != null
+        // The Next link is always rendered, on the last page it is only marked disabled.
+        val hasNextPage = document.selectFirst(".pagination a.page-link:not(.disabled):contains(Next)") != null
 
         return MangasPage(novels, hasNextPage)
     }
