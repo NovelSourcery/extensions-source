@@ -30,6 +30,7 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.IOException
 import java.net.URLEncoder
 
 @Source
@@ -47,6 +48,14 @@ abstract class Ranobes :
     override val recommendedPermits = 1
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(minimumDelayMillis, recommendedPermits)
+        .addInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            if ((response.code == 403 || response.code == 503) && response.header("Server") == "ddos-guard") {
+                response.close()
+                throw IOException("Blocked by site protection, open in WebView")
+            }
+            response
+        }
 
     private val preferences: SharedPreferences by getPreferencesLazy()
 
@@ -394,12 +403,13 @@ abstract class Ranobes :
      * Extract window.__DATA__ JSON from the page
      */
     private fun extractWindowData(document: org.jsoup.nodes.Document): Map<String, Any>? {
+        val dataScript = document.selectFirst("script#chapters-data")?.data()?.takeIf { it.isNotBlank() }
         val script = document.select("script").find { it.data().contains("window.__DATA__") }
-        if (script == null) return null
+        if (dataScript == null && script == null) return null
 
-        val scriptContent = script.data()
+        val jsonStr = dataScript ?: run {
+            val scriptContent = script!!.data()
 
-        val jsonStr = run {
             // Pattern 1: window.__DATA__ = {...};
             val match1 = Regex("""window\.__DATA__\s*=\s*(\{.+\});""", RegexOption.DOT_MATCHES_ALL)
                 .find(scriptContent)
