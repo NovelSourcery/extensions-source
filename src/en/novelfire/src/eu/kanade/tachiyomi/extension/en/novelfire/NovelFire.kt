@@ -514,6 +514,7 @@ abstract class NovelFire :
                 siteTotal = totalChapters,
                 assumedPageSize = CHAPTERS_PER_PAGE,
                 fetchPage = { page -> fetchSingleHtmlPage(novelPath, page) },
+                sortChapters = ::sortByNumber,
             ).reversed()
             else -> {
                 // The ajax listing route is gone (404), so auto only uses the paged HTML list.
@@ -522,10 +523,14 @@ abstract class NovelFire :
                     siteTotal = totalChapters,
                     assumedPageSize = CHAPTERS_PER_PAGE,
                     fetchPage = { page -> fetchSingleHtmlPage(novelPath, page) },
+                    sortChapters = ::sortByNumber,
                 ).reversed()
             }
         }
     }
+
+    // Names no longer carry the number, so the default name-based sort cannot order them.
+    private fun sortByNumber(chapters: List<SChapter>): List<SChapter> = chapters.sortedBy { it.chapter_number.takeIf { n -> n >= 0f } ?: Float.MAX_VALUE }
 
     // Chapter urls are /<novel>/chapter-<n> for n in 1..total, so the list can be built without
     // paging through the site; only already-stored chapters keep their real titles.
@@ -655,10 +660,10 @@ abstract class NovelFire :
             )
             chapterUrl.takeIf { it.isNotEmpty() }?.let {
                 SChapter.create().apply {
+                    chapterNo?.let { no -> CHAPTER_NO_REGEX.find(no)?.value?.toFloatOrNull() }?.let { n -> chapter_number = n }
                     setNameWithoutNumber(chapterName)
                     url = compactChapterPath(it.toNovelPath())
                     date_upload = chapterDate
-                    chapterNo?.let { no -> CHAPTER_NO_REGEX.find(no)?.value?.toFloatOrNull() }?.let { n -> chapter_number = n }
                 }
             }
         }
