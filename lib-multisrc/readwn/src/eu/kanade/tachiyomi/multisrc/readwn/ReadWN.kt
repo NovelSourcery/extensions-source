@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.setNameWithoutNumber
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
 import okhttp3.Headers
@@ -21,6 +22,7 @@ import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -207,7 +209,7 @@ abstract class ReadWN :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         // Details and the chapter list both live on the same novel page - fetch it once.
-        val response = client.newCall(buildMangaDetailsRequest(manga)).execute()
+        val response = client.newCall(buildMangaDetailsRequest(manga)).execute().requireSuccess()
         val novelPath = response.request.url.encodedPath
         val document = response.asJsoup()
 
@@ -241,45 +243,69 @@ abstract class ReadWN :
     }
 
     protected open fun parseChapterList(document: Document, novelPath: String): List<SChapter> {
-        // Get the latest chapter number from header stats
-        val latestChapterNo = document.selectFirst(".header-stats span strong")
-            ?.text()?.toIntOrNull() ?: 0
+        val chapters = parseChapterElements(document).toMutableList()
 
-        val chapters = document.select(".chapter-list li").mapIndexed { index, element ->
-            SChapter.create().apply {
-                element.selectFirst("a")?.let {
-                    setUrlWithoutDomain(it.attr("abs:href"))
-                    url = storedChapterUrl(url)
-                }
-                name = element.selectFirst("a .chapter-title")?.text() ?: "Chapter ${index + 1}"
-                chapter_number = (index + 1).toFloat()
+        // the header count and "Latest Release" repeat stray chapters with bogus numbers, so read the real tail from the last list page
+        val lastPageLink = document.select("#chpagedlist .pagination a[href*=fy.php]")
+            .maxByOrNull { pageIndex(it.attr("href")) ?: -1 }
+        val lastPage = lastPageLink?.let { pageIndex(it.attr("href")) } ?: 0
+        if (lastPage == 0 || chapters.isEmpty()) return chapters.reversed()
 
-                // Parse release time
-                val releaseTime = element.selectFirst("a .chapter-update")?.text()
-                date_upload = releaseTime?.let { parseRelativeDate(it) } ?: 0L
-            }
-        }.toMutableList()
+        val lastListedNo = chapterNo(chapters.last().url) ?: chapters.size
+        val tail = client.newCall(GET(lastPageLink!!.attr("abs:href"), headers)).execute().requireSuccess().asJsoup()
+            .let(::parseChapterElements)
+            .mapNotNull { chapter -> chapterNo(chapter.url)?.takeIf { it > lastListedNo }?.let { it to chapter } }
+            .sortedBy { it.first }
 
-        // If there are more chapters than listed, generate them
-        if (latestChapterNo > chapters.size && chapters.isNotEmpty()) {
-            val lastChapterPath = chapters.lastOrNull()?.url ?: novelPath
-            val lastChapterNo = lastChapterPath
-                .substringAfterLast("_")
-                .substringBefore(".html")
-                .toIntOrNull() ?: chapters.size
-
-            for (i in (lastChapterNo + 1)..latestChapterNo) {
-                chapters.add(
-                    SChapter.create().apply {
-                        url = storedChapterUrl(novelPath.replace(".html", "_$i.html"))
-                        name = "Chapter $i"
-                        chapter_number = i.toFloat()
-                    },
-                )
-            }
+        val positionLimit = (lastPage + 1) * chapters.size + MAX_NUMBER_JUMP
+        var regularMax = tail.firstOrNull()?.first?.takeIf { it <= positionLimit } ?: lastListedNo
+        for ((number, _) in tail) {
+            if (number - regularMax > MAX_NUMBER_JUMP) break
+            regularMax = number
         }
+        val regular = tail.filter { it.first <= regularMax }
+        val strays = tail.filter { it.first > regularMax }
+
+        val firstTailNo = regular.firstOrNull()?.first ?: (regularMax + 1)
+        for (i in (lastListedNo + 1) until firstTailNo) {
+            chapters.add(generatedChapter(novelPath, i))
+        }
+        regular.forEach { (number, chapter) -> chapters.add(chapter.apply { chapter_number = number.toFloat() }) }
+        strays.forEach { (_, chapter) -> chapters.add(chapter.apply { chapter_number = -1f }) }
 
         return chapters.reversed()
+    }
+
+    private fun parseChapterElements(document: Document): List<SChapter> = document.select(".chapter-list li").mapIndexed { index, element ->
+        SChapter.create().apply {
+            element.selectFirst("a")?.let {
+                setUrlWithoutDomain(it.attr("abs:href"))
+                url = storedChapterUrl(url)
+            }
+            chapter_number = (chapterNo(url) ?: index + 1).toFloat()
+            setNameWithoutNumber(element.selectFirst("a .chapter-title")?.text().orEmpty())
+
+            val releaseTime = element.selectFirst("a .chapter-update")?.text()
+            date_upload = releaseTime?.let { parseRelativeDate(it) } ?: 0L
+        }
+    }
+
+    private fun Response.requireSuccess(): Response {
+        if (!isSuccessful) {
+            close()
+            throw IOException("HTTP error $code")
+        }
+        return this
+    }
+
+    private fun pageIndex(href: String): Int? = href.substringAfter("page=", "").substringBefore("&").toIntOrNull()
+
+    private fun chapterNo(path: String): Int? = path.substringAfterLast("_").substringBefore(".html").toIntOrNull()
+
+    private fun generatedChapter(novelPath: String, number: Int) = SChapter.create().apply {
+        url = storedChapterUrl(novelPath.replace(".html", "_$number.html"))
+        name = ""
+        chapter_number = number.toFloat()
     }
 
     private fun parseRelativeDate(dateStr: String): Long {
@@ -375,5 +401,6 @@ abstract class ReadWN :
 
     companion object {
         private val DATE_FORMAT = SimpleDateFormat("MMM dd, yyyy", Locale.US)
+        private const val MAX_NUMBER_JUMP = 1000
     }
 }
