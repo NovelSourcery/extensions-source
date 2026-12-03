@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -661,14 +662,14 @@ abstract class ReadNovelFull :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        val updatedManga = if (fetchDetails) mangaDetailsParse(client.newCall(GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)).execute().asJsoup()) else manga
+        val updatedManga = if (fetchDetails) mangaDetailsParse(fetchNovelPage(manga).asJsoup()) else manga
         val updatedChapters = if (fetchChapters) fetchReadNovelFullChapterList(manga, chapters) else chapters
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
     private suspend fun fetchReadNovelFullChapterList(manga: SManga, existingChapters: List<SChapter>): List<SChapter> {
         if (!chaptersPaginated) {
-            return parseChapterListResponse(client.newCall(GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)).execute())
+            return parseChapterListResponse(fetchNovelPage(manga))
         }
 
         val detailDoc = fetchChapterListPage(manga, 1)
@@ -694,6 +695,15 @@ abstract class ReadNovelFull :
         // the order pages arrive in (which varies by site and across the incremental merge).
         chapters.forEach { it.chapter_number = chapterSequenceNumber(it) }
         return chapters.sortedByDescending { it.chapter_number }
+    }
+
+    private fun fetchNovelPage(manga: SManga): Response {
+        val response = client.newCall(GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)).execute()
+        if (!response.isSuccessful) {
+            response.close()
+            throw HttpException(response.code)
+        }
+        return response
     }
 
     // Chapter sequence number taken from the trailing number of the chapter url (e.g. /chapter-3753),
@@ -742,37 +752,37 @@ abstract class ReadNovelFull :
                 ?: novelPath.replace(Regex("[^0-9]"), "").takeIf { it.isNotEmpty() }
 
             if (novelId != null && chapterListing != null) {
-                try {
-                    val ajaxUrl = "$baseUrl/$chapterListing?$chapterParam=$novelId"
-                    val ajaxResponse = client.newCall(GET(ajaxUrl, headers)).execute()
-                    val ajaxDocument = ajaxResponse.asJsoup()
+                val ajaxUrl = "$baseUrl/$chapterListing?$chapterParam=$novelId"
+                val ajaxResponse = client.newCall(GET(ajaxUrl, headers)).execute()
+                if (!ajaxResponse.isSuccessful && ajaxResponse.code != 404) {
+                    ajaxResponse.close()
+                    throw HttpException(ajaxResponse.code)
+                }
+                val ajaxDocument = ajaxResponse.asJsoup()
 
-                    val chapters = ajaxDocument.select("ul.list-chapter li a, select option[value]").mapIndexedNotNull { index, element ->
-                        val chapterUrl = if (element.tagName() == "option") {
-                            element.attr("value")
+                val chapters = ajaxDocument.select("ul.list-chapter li a, select option[value]").mapIndexedNotNull { index, element ->
+                    val chapterUrl = if (element.tagName() == "option") {
+                        element.attr("value")
+                    } else {
+                        element.attr("abs:href")
+                    }
+
+                    // Skip if URL is empty
+                    if (chapterUrl.isBlank()) return@mapIndexedNotNull null
+
+                    SChapter.create().apply {
+                        setUrlWithoutDomain(chapterUrl)
+                        name = if (element.tagName() == "option") {
+                            element.text().ifEmpty { "Chapter ${index + 1}" }
                         } else {
-                            element.attr("abs:href")
+                            element.attr("title").ifEmpty { element.text() }
                         }
-
-                        // Skip if URL is empty
-                        if (chapterUrl.isBlank()) return@mapIndexedNotNull null
-
-                        SChapter.create().apply {
-                            setUrlWithoutDomain(chapterUrl)
-                            name = if (element.tagName() == "option") {
-                                element.text().ifEmpty { "Chapter ${index + 1}" }
-                            } else {
-                                element.attr("title").ifEmpty { element.text() }
-                            }
-                            chapter_number = (index + 1).toFloat()
-                        }
+                        chapter_number = (index + 1).toFloat()
                     }
+                }
 
-                    if (chapters.isNotEmpty()) {
-                        return chapters.reversed()
-                    }
-                } catch (e: Exception) {
-                    // Fall back to parsing from page
+                if (chapters.isNotEmpty()) {
+                    return chapters.reversed()
                 }
             }
         }
