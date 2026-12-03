@@ -141,7 +141,7 @@ abstract class NovelPing :
             }
         }.filter { it.title.isNotBlank() }
 
-        return MangasPage(mangas, mangas.size >= 20)
+        return MangasPage(mangas, doc.selectFirst(".pagination li.next:not(.disabled)") != null)
     }
 
     // ---------------------------------------------------------------------
@@ -167,13 +167,39 @@ abstract class NovelPing :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
+        var slug = mangaSlug(manga.url)
         val updatedManga = if (fetchDetails) {
             val req = buildMangaDetailsRequest(manga)
-            parseMangaDetails(client.get(req.url, req.headers, Fetch.DOCUMENT).asJsoup())
+            val doc = client.get(req.url, req.headers, Fetch.DOCUMENT).asJsoup()
+            slug = extractNovelSlug(doc.location()) ?: slug
+            parseMangaDetails(doc).apply { url = slug }
         } else {
             manga
         }
-        val updatedChapters = if (fetchChapters) loadChapterList(manga) else chapters
+        if (!fetchChapters) return SMangaUpdate(updatedManga, chapters)
+
+        var updatedChapters = loadChapterList(slug)
+        if (updatedChapters.isEmpty() && !fetchDetails) {
+            val req = buildMangaDetailsRequest(manga)
+            val finalSlug = client.get(req.url, req.headers, Fetch.DOCUMENT).use { extractNovelSlug(it.request.url) }
+            if (finalSlug != null && finalSlug != slug) {
+                updatedChapters = loadChapterList(finalSlug)
+                if (updatedChapters.isNotEmpty()) {
+                    val renamed = SManga.create().apply {
+                        url = finalSlug
+                        title = manga.title
+                        thumbnail_url = manga.thumbnail_url
+                        author = manga.author
+                        artist = manga.artist
+                        description = manga.description
+                        genre = manga.genre
+                        status = manga.status
+                        initialized = manga.initialized
+                    }
+                    return SMangaUpdate(renamed, updatedChapters)
+                }
+            }
+        }
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
@@ -263,9 +289,7 @@ abstract class NovelPing :
     // Chapters
     // ---------------------------------------------------------------------
 
-    private suspend fun loadChapterList(manga: SManga): List<SChapter> {
-        val slug = mangaSlug(manga.url)
-
+    private suspend fun loadChapterList(slug: String): List<SChapter> {
         val doc = client.get("$baseUrl/ajax/chapter-archive?novelId=$slug", headers, Fetch.XHR).asJsoup()
 
         return doc.select("li[data-chapter-item]").mapNotNull { li ->
@@ -275,8 +299,11 @@ abstract class NovelPing :
                 ?: link.attr("title").trim().takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
 
+            val url = href.removePrefix(baseUrl).ifEmpty { href }
+            if (url.length > MAX_URL_LENGTH) return@mapNotNull null
+
             SChapter.create().apply {
-                url = href.removePrefix(baseUrl).ifEmpty { href }
+                this.url = url
                 this.name = name
                 chapter_number = CHAPTER_NUM.find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
             }
@@ -372,6 +399,7 @@ abstract class NovelPing :
     private inline fun <reified T : Filter<*>> FilterList.firstInstanceOrNull(): T? = find { it is T } as? T
 
     companion object {
+        private const val MAX_URL_LENGTH = 2048
         private val CHAPTER_NUM = Regex("""Chapter\s+([\d.]+)""", RegexOption.IGNORE_CASE)
     }
 }
