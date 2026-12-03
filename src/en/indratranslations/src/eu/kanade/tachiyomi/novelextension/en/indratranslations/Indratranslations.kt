@@ -43,12 +43,14 @@ abstract class Indratranslations :
 
     private val mangaPath = SlugPath("/", "/")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseSeriesListing(client.get("$baseUrl/series/?orderby=views", headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getPopularManga(page: Int): MangasPage = parseSeriesListing(client.get("${seriesUrl(page)}?orderby=views", headers, Fetch.DOCUMENT).asJsoup())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseSeriesListing(client.get("$baseUrl/series/?orderby=update", headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getLatestUpdates(page: Int): MangasPage = parseSeriesListing(client.get("${seriesUrl(page)}?orderby=update", headers, Fetch.DOCUMENT).asJsoup())
+
+    private fun seriesUrl(page: Int) = if (page > 1) "$baseUrl/series/page/$page/" else "$baseUrl/series/"
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        val url = "$baseUrl/series/".toHttpUrl().newBuilder()
+        val url = seriesUrl(page).toHttpUrl().newBuilder()
             .addQueryParameter("keyword", query)
 
         var orderBy = "new"
@@ -79,7 +81,7 @@ abstract class Indratranslations :
                 genre = card.selectFirst(".series-card-genres")?.text()
             }
         }
-        return MangasPage(mangas, false)
+        return MangasPage(mangas, doc.selectFirst("a.next.page-numbers") != null)
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
