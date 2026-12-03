@@ -88,7 +88,8 @@ abstract class ReigokaiTranslations :
         val page = client.get(url, Fetch.XHR).parseAs<List<PageDto>>().firstOrNull() ?: throw Exception("Novel not found")
         val document = page.document()
         return SMangaUpdate(
-            manga = page.toSManga(document, manga.title) ?: manga,
+            // Url-only SManga (mass import, deeplinks) has no title yet.
+            manga = page.toSManga(document, runCatching { manga.title }.getOrNull()) ?: manga,
             chapters = if (fetchChapters) withCategoryPosts(page.chapters(document)) else chapters,
         )
     }
