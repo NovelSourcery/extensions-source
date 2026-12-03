@@ -17,6 +17,7 @@ import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.formattedText
+import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.tryParseDate
@@ -41,7 +42,9 @@ abstract class R18Novel :
     // Kept from the old ReadNovelFull-based version so existing library entries ("<id>" or "/webnovel/<id>/") still resolve.
     private val mangaPath = SlugPath("/webnovel/", "/")
 
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(permits = 2, period = 1.seconds)
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(permits = 1, period = 1.seconds)
+
+    private val preferences by lazy { getPreferences() }
 
     override suspend fun getPopularManga(page: Int): MangasPage = parseListing("$baseUrl/allvisit/?page=$page")
 
@@ -70,9 +73,11 @@ abstract class R18Novel :
 
     private suspend fun parseListing(url: String): MangasPage {
         val document = client.get(url, Fetch.DOCUMENT).asJsoup()
-        val mangas = document.select("#results-grid a.nl2-book-card, main a.nl2-book-card").distinctBy { it.attr("href") }.map { card ->
+        val mangas = document.select("#results-grid a.nl2-book-card, main a.nl2-book-card").distinctBy { it.attr("href") }.mapNotNull { card ->
+            val href = card.absUrl("href")
+            if (NOVEL_ID_REGEX.find(href)?.groupValues?.get(1)?.trimStart('0').isNullOrEmpty()) return@mapNotNull null
             SManga.create().apply {
-                setSlugUrl(mangaPath, card.absUrl("href"))
+                setSlugUrl(mangaPath, href)
                 title = card.selectFirst("h3")?.text() ?: card.attr("title")
                 author = card.selectFirst(".folio-spine-author")?.text()
                 thumbnail_url = card.selectFirst("img")?.absUrl("src")
@@ -99,7 +104,7 @@ abstract class R18Novel :
     ): SMangaUpdate {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         val updatedManga = if (fetchDetails) parseDetails(document) else manga
-        val updatedChapters = if (fetchChapters) fetchChapterList(document) else chapters
+        val updatedChapters = if (fetchChapters) fetchChapterList(manga, document) else chapters
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
@@ -125,13 +130,20 @@ abstract class R18Novel :
         it.selectFirst("dt")!!.text() to it.selectFirst("dd")!!.text()
     }
 
-    private suspend fun fetchChapterList(detailDocument: Document): List<SChapter> {
+    private suspend fun fetchChapterList(manga: SManga, detailDocument: Document): List<SChapter> {
         val firstChapter = detailDocument.selectFirst("a.folio-primary-action[href]")?.absUrl("href") ?: return emptyList()
-        // The chapter-list endpoint is keyed by a text slug that only the reader page exposes.
-        val readerHtml = client.get(firstChapter, Fetch.XHR).use { it.body.string() }
-        val slug = TOC_SLUG_REGEX.find(readerHtml)?.groupValues?.get(1) ?: return emptyList()
-        val url = "$baseUrl/ajax/chapter-list".toHttpUrl().newBuilder().addQueryParameter("slug", slug).build()
-        val chapters = client.get(url, Fetch.XHR).parseAs<ChapterListDto>().chapters
+        val slugKey = TOC_SLUG_PREF_PREFIX + manga.url.trim('/')
+        val chapters = preferences.getString(slugKey, null)?.let { fetchChapterDtos(it).chapters }
+            ?: run {
+                // The chapter-list endpoint is keyed by a text slug that only the reader page exposes.
+                val readerHtml = client.get(firstChapter, Fetch.XHR).use { it.body.string() }
+                val slug = TOC_SLUG_REGEX.find(readerHtml)?.groupValues?.get(1)
+                    ?: throw Exception("Blocked by site protection, open in WebView")
+                val list = fetchChapterDtos(slug)
+                val fresh = list.chapters ?: throw Exception(list.error ?: "Chapter list unavailable")
+                preferences.edit().putString(slugKey, slug).apply()
+                fresh
+            }
         val updated = DATE_FORMAT.tryParseDate(detailDocument.facts()["Updated"], ZoneOffset.UTC)
         return chapters.mapIndexed { index, chapter ->
             SChapter.create().apply {
@@ -141,6 +153,11 @@ abstract class R18Novel :
                 if (index == chapters.lastIndex) date_upload = updated
             }
         }.reversed()
+    }
+
+    private suspend fun fetchChapterDtos(slug: String): ChapterListDto {
+        val url = "$baseUrl/ajax/chapter-list".toHttpUrl().newBuilder().addQueryParameter("slug", slug).build()
+        return client.get(url, Fetch.XHR).parseAs<ChapterListDto>()
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, getChapterUrl(chapter)))
@@ -194,6 +211,8 @@ abstract class R18Novel :
         )
 
     companion object {
+        private const val TOC_SLUG_PREF_PREFIX = "toc_slug_"
+        private val NOVEL_ID_REGEX = Regex("""/webnovel/(\d+)/?$""")
         private val TOC_SLUG_REGEX = Regex("""tocSlug\s*=\s*"([^"]+)"""")
         private val DATE_FORMAT = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
     }
@@ -203,7 +222,7 @@ abstract class R18Novel :
 private class FilterOptionDto(val value: String, val name: String)
 
 @Serializable
-private class ChapterListDto(val chapters: List<ChapterDto>)
+private class ChapterListDto(val chapters: List<ChapterDto>? = null, val error: String? = null)
 
 @Serializable
 private class ChapterDto(val title: String, val url: String, val index: Int)
