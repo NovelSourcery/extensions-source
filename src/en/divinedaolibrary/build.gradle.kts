@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Divine Dao Library"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.SAFE
     theme = "fictioneer"
 
