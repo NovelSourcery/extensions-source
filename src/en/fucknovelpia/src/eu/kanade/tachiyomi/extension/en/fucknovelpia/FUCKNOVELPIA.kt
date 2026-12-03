@@ -15,13 +15,21 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.runWebView
+import keiyoushi.utils.setNameWithoutNumber
+import keiyoushi.utils.tryParseDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import java.text.SimpleDateFormat
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class FUCKNOVELPIA :
@@ -113,7 +121,7 @@ abstract class FUCKNOVELPIA :
         val document = client.get(detailsRequest.url, detailsRequest.headers, Fetch.DOCUMENT).asJsoup()
 
         val updatedManga = if (fetchDetails) parseMangaDetails(document) else manga
-        val updatedChapters = if (fetchChapters) parseChapterList(document) else chapters
+        val updatedChapters = if (fetchChapters) keepStoredUrls(parseChapterList(document), chapters) else chapters
 
         return SMangaUpdate(updatedManga, updatedChapters)
     }
@@ -171,10 +179,6 @@ abstract class FUCKNOVELPIA :
                 ?: link.text().replace(Regex("[^0-9]"), "").toIntOrNull()
                 ?: chapters.size + 1
 
-            // Get chapter title/name
-            val chapterName = link.text() ?: "Chapter $chapterNum"
-
-            // Get chapter URL
             val chapterUrl = link.attr("href").let { href ->
                 when {
                     href.startsWith("http") -> href.replace(baseUrl, "")
@@ -185,9 +189,9 @@ abstract class FUCKNOVELPIA :
 
             chapters.add(
                 SChapter.create().apply {
-                    url = chapterUrl
-                    name = chapterName
+                    url = chapterPathRegex.find(chapterUrl)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: chapterUrl
                     chapter_number = chapterNum.toFloat()
+                    setNameWithoutNumber(link.text())
 
                     // Try to get date if available
                     item.selectFirst("span.date, time")?.text()?.let { dateStr ->
@@ -200,7 +204,26 @@ abstract class FUCKNOVELPIA :
         return chapters.reversed()
     }
 
+    // Reusing the stored url makes the app update existing chapters in place, keeping their history.
+    private fun keepStoredUrls(chapters: List<SChapter>, existing: List<SChapter>): List<SChapter> {
+        if (existing.isEmpty()) return chapters
+        val storedByShort = existing.associateBy { stored ->
+            chapterPathRegex.find(stored.url)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: stored.url
+        }
+        chapters.forEach { chapter -> storedByShort[chapter.url]?.let { chapter.url = it.url } }
+        return chapters
+    }
+
     override fun getMangaUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
+
+    override fun getChapterUrl(chapter: SChapter): String = chapterAbsoluteUrl(chapter.url)
+
+    /** [SChapter.url] is stored as `<hash>/<ch>`, older entries keep the full `/chapter.php?...` path. */
+    private fun chapterAbsoluteUrl(url: String): String = when {
+        url.startsWith("http") -> url
+        url.contains("chapter.php") -> baseUrl + "/" + url.removePrefix("/")
+        else -> url.split("/", limit = 2).let { (hash, ch) -> "$baseUrl/chapter.php?hash=$hash&ch=$ch" }
+    }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val path = url.encodedPath
@@ -215,15 +238,34 @@ abstract class FUCKNOVELPIA :
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
 
     // ======================== Page Text (Novel) ========================
-    override suspend fun fetchPageText(page: Page): String {
-        val url = if (page.url.startsWith("http")) page.url else baseUrl + page.url
-        val response = client.get(url, headers, Fetch.DOCUMENT)
-        val document = response.asJsoup()
+    // The Cloudflare interceptor can loop on chapter pages (its clearance is rejected on retry),
+    // so a challenge is tried with it once and then read from a WebView.
+    private val chapterClient: OkHttpClient by lazy {
+        client.newBuilder().apply {
+            interceptors().removeAll { it.javaClass.simpleName == "CloudflareInterceptor" }
+        }.build()
+    }
 
-        // Try multiple content selectors (adjust based on actual site structure)
-        val contentContainer = document.selectFirst(
-            "div.reader, div.chapter-content, div.content, div.chapter-body",
-        ) ?: return ""
+    override suspend fun fetchPageText(page: Page): String {
+        val url = chapterAbsoluteUrl(page.url)
+        val response = chapterClient.get(url, headers, Fetch.DOCUMENT, ensureSuccess = false)
+        val html = when {
+            response.isSuccessful -> response.body.string()
+            response.code == 403 && response.header("cf-mitigated").equals("challenge", ignoreCase = true) -> {
+                response.close()
+                runCatching { client.get(url, headers, Fetch.DOCUMENT).body.string() }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    fetchChapterHtmlViaWebView(url)
+                }
+            }
+            else -> {
+                response.close()
+                throw Exception("HTTP error ${response.code}")
+            }
+        }
+        val document = Jsoup.parse(html, url)
+
+        val contentContainer = document.selectFirst(CONTENT_SELECTOR) ?: return ""
 
         // Remove unwanted elements that are not part of the novel content
         contentContainer.select(
@@ -244,6 +286,21 @@ abstract class FUCKNOVELPIA :
 
         // Return the cleaned inner HTML (preserves all tags, including images)
         return contentContainer.html()
+    }
+
+    private suspend fun fetchChapterHtmlViaWebView(url: String): String = runCatching {
+        runWebView<String>(timeout = 60.seconds) {
+            blockImages = true
+            poll(1.seconds) {
+                evaluateJs("document.querySelector('$CONTENT_SELECTOR') ? document.documentElement.outerHTML : null") { result ->
+                    if (result != "null") resolve(result.parseAs<String>())
+                }
+            }
+            loadUrl(url)
+        }
+    }.getOrElse { error ->
+        if (error is CancellationException) throw error
+        throw Exception("Couldn't pass the Cloudflare check. Open the chapter in WebView, then retry.")
     }
 
     // ======================== Filters ========================
@@ -301,6 +358,8 @@ abstract class FUCKNOVELPIA :
         }
     }
 
+    private val chapterPathRegex = Regex("""chapter\.php\?hash=([0-9a-f]+)&ch=(\w+)""")
+
     private fun extractCoverUrl(style: String): String? {
         val match = Regex("""url\(['"]?([^)'"]+)['"]?\)""").find(style)
         val path = match?.groupValues?.getOrNull(1) ?: return null
@@ -326,24 +385,10 @@ abstract class FUCKNOVELPIA :
         return currentPage < cachedTotalPages
     }
 
-    private fun parseDate(dateStr: String): Long {
-        return try {
-            val formats = listOf(
-                SimpleDateFormat("yyyy-MM-dd", Locale.US),
-                SimpleDateFormat("MM/dd/yyyy", Locale.US),
-                SimpleDateFormat("dd MMM yyyy", Locale.US),
-            )
-
-            for (format in formats) {
-                try {
-                    return format.parse(dateStr)?.time ?: 0
-                } catch (e: Exception) {
-                    // Continue to next format
-                }
-            }
-            0
-        } catch (e: Exception) {
-            0
-        }
+    companion object {
+        private val DATE_FORMATS = listOf("yyyy-MM-dd", "MM/dd/yyyy", "dd MMM yyyy").map { DateTimeFormatter.ofPattern(it, Locale.US) }
+        private const val CONTENT_SELECTOR = "div.reader, div.chapter-content, div.content, div.chapter-body"
     }
+
+    private fun parseDate(dateStr: String): Long = DATE_FORMATS.firstNotNullOfOrNull { format -> format.tryParseDate(dateStr).takeIf { it != 0L } } ?: 0L
 }
