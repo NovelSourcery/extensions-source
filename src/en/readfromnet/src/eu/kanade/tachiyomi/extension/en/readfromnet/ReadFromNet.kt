@@ -45,7 +45,7 @@ abstract class ReadFromNet :
         val popularRequest = buildPopularMangaRequest(page)
         val doc = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT).asJsoup()
         val novels = parseNovels(doc, isSearch = false)
-        val hasNextPage = doc.selectFirst("div.navigation a:contains(Next)") != null
+        val hasNextPage = doc.selectFirst("div.navigation .page_next a[href]") != null
         return MangasPage(novels, hasNextPage)
     }
     // ======================== Latest ========================
@@ -56,7 +56,7 @@ abstract class ReadFromNet :
         val latestRequest = buildLatestUpdatesRequest(page)
         val doc = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT).asJsoup()
         val novels = parseNovels(doc, isSearch = false)
-        val hasNextPage = doc.selectFirst("div.navigation a:contains(Next)") != null
+        val hasNextPage = doc.selectFirst("div.navigation .page_next a[href]") != null
         return MangasPage(novels, hasNextPage)
     }
     // ======================== Search ========================
