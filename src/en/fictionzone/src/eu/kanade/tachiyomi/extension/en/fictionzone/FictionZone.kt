@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import androidx.preference.SwitchPreferenceCompat
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
@@ -22,23 +22,26 @@ import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
+import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.toJsonRequestBody
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,6 +53,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 
 @Source
@@ -77,20 +81,20 @@ abstract class FictionZone :
     }
 
     private fun getAccessToken(): String? {
-        val cookieManager = android.webkit.CookieManager.getInstance()
-        val cookies = cookieManager.getCookie(baseUrl)
+        val cookies = android.webkit.CookieManager.getInstance().getCookie(baseUrl)
+        val cookieToken = cookies?.let { ACCESS_TOKEN_COOKIE_REGEX.find(it)?.groupValues?.get(1) }
+        val prefToken = preferences.getString("fz_access_token", null)?.trim()
+        return listOfNotNull(cookieToken, prefToken)
+            .firstOrNull { it.isNotEmpty() && !isExpired(it) }
+    }
 
-        if (cookies != null) {
-            val accessTokenMatch = Regex("""fz_access_token=([^;]+)""").find(cookies)
-            if (accessTokenMatch != null) {
-                return accessTokenMatch.groupValues[1]
-            }
-            val refreshTokenMatch = Regex("""fz_refresh_token=([^;]+)""").find(cookies)
-            if (refreshTokenMatch != null) {
-                return refreshTokenMatch.groupValues[1]
-            }
-        }
-        return preferences.getString("fz_access_token", null)
+    private fun isExpired(token: String): Boolean {
+        val payload = token.split('.').getOrNull(1) ?: return false
+        val decoded = runCatching {
+            String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))
+        }.getOrNull() ?: return false
+        val exp = JWT_EXP_REGEX.find(decoded)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return exp <= System.currentTimeMillis() / 1000
     }
 
     private fun apiRequest(path: String, method: String = "GET", includeAuth: Boolean = true, bodyJson: JsonElement? = null): Request {
@@ -175,31 +179,55 @@ abstract class FictionZone :
         return parseBrowseData(envelope.data ?: return MangasPage(emptyList(), false))
     }
 
-    private fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
-        // AI semantic search — text query only, other filters don't apply
-        val aiSearch = filters.find { it is AiSearchFilter } as? AiSearchFilter
-        if (aiSearch?.state == true && query.isNotBlank()) {
-            val body = jsonInstance.encodeToJsonElement(AiSearchRequestDto(query, 20, (page - 1) * 20)).jsonObject
-            // The endpoint requires a logged-in fz_access_token regardless - confirmed live, it
-            // 401s even for a plain unauthenticated request - so the token (if the user has set
-            // one) must actually be attached, unlike the includeAuth=false this used to pass.
-            return apiRequest("/ai/search", "POST", includeAuth = true, bodyJson = body)
+    private suspend fun fetchBrowseData(request: Request): BrowseData? = client.post(request.url, request.headers, Fetch.XHR, request.body!!).parseAs<ApiEnvelope<BrowseData>>().data
+
+    private fun omniSearchRequest(sourceId: String, query: String, page: Int): Request = apiRequest(
+        "/omniportal/search?source_id=$sourceId&query=${java.net.URLEncoder.encode(query, "UTF-8")}&page=$page&translate=en&engine=google-trans",
+    )
+
+    // Every filter is sent with a value: some sources ignore the page number when one is missing.
+    private fun omniBrowseRequest(sourceId: String, page: Int, filters: FilterList): Request {
+        val values = filters.filterIsInstance<OmniSelect>().filter { it.sourceId == sourceId }.associate { it.key to it.value() }
+        val body = buildJsonObject {
+            put("source_id", sourceId)
+            put(
+                "filters",
+                buildJsonObject {
+                    values["sort"]?.let { put("sort_by", it) }
+                    values["category"]?.let {
+                        put("primary_category", it)
+                        put("secondary_category", "0")
+                    }
+                    values["status"]?.let { put("status", it) }
+                    values["word_count"]?.let { put("word_count", it) }
+                    values["gender"]?.let { put("gender", it) }
+                },
+            )
+            put(
+                "custom_params",
+                buildJsonObject {
+                    values["sort"]?.let { put("sort", it) }
+                    values["category"]?.let { put("category", it) }
+                    values["status"]?.let { put("status", it) }
+                    values["word_count"]?.let { put("wordCount", it) }
+                    values["gender"]?.let { put("gender", it) }
+                },
+            )
+            put("page", page)
+            put("translate", "en")
+            put("engine", "google-trans")
         }
+        return apiRequest("/omniportal/browse/filters", "POST", bodyJson = body)
+    }
 
-        val sourceFilter = filters.find { it is SourceFilter } as? SourceFilter
-        val sourceId = sourceFilter?.toUriPart() ?: "fictionzone"
+    private val lastOmniPage = ConcurrentHashMap<String, Pair<Int, List<String>>>()
 
-        return when (sourceId) {
-            "fictionzone", "all" -> buildPlatformSearchRequest(page, query, filters)
-
-            else -> {
-                if (query.isNotEmpty()) {
-                    apiRequest("/omniportal/search?source_id=$sourceId&query=${java.net.URLEncoder.encode(query, "UTF-8")}&page=$page&translate=en&engine=google-trans", "GET", includeAuth = true)
-                } else {
-                    apiRequest("/omniportal/browse/genre?source_id=$sourceId&genre=all&page=$page&translate=en&engine=google-trans", "GET", includeAuth = true)
-                }
-            }
-        }
+    // Some sources answer every page with page one, so a page equal to the previous one ends the list.
+    private fun MangasPage.stopOnRepeat(key: String, page: Int): MangasPage {
+        val urls = mangas.map { it.url }
+        val previous = lastOmniPage.put(key, page to urls)
+        if (page > 1 && previous != null && previous.first == page - 1 && previous.second == urls) return MangasPage(emptyList(), false)
+        return this
     }
 
     private fun buildPlatformSearchRequest(page: Int, query: String, filters: FilterList): Request {
@@ -253,26 +281,50 @@ abstract class FictionZone :
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        val request = buildSearchMangaRequest(page, query, filters)
-        val response = client.post(request.url, request.headers, Fetch.XHR, request.body!!)
-        val data = response.parseAs<ApiEnvelope<BrowseData>>().data ?: return MangasPage(emptyList(), false)
+        if (query.isNotBlank() && filters.firstInstanceOrNull<AiSearchFilter>()?.state == true) return aiSearch(page, query)
+        if (query.isNotBlank()) return searchTargets(page, query.trim(), filters)
 
-        // AI search responses carry data.results instead of data.novels
-        data.results?.let { results ->
-            val mangas = results.filter { it.slug.isNotBlank() }.map { result ->
-                SManga.create().apply {
-                    title = result.title ?: result.slug
-                    url = result.slug
-                    description = result.synopsis?.let { formatDescription(it) }
-                    thumbnail_url = result.coverImageUrl
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { "https://cdn.fictionzone.net/insecure/rs:fill:165:250/$it.webp" }
-                }
-            }
-            return MangasPage(mangas, mangas.size >= 20)
+        val browse = filters.firstInstanceOrNull<BrowseFilter>()?.selected() ?: BROWSE_FICTIONZONE
+        if (browse == BROWSE_FICTIONZONE) {
+            return parseBrowseData(fetchBrowseData(buildPlatformSearchRequest(page, "", filters)) ?: return MangasPage(emptyList(), false))
         }
+        val data = fetchBrowseData(omniBrowseRequest(browse, page, filters)) ?: return MangasPage(emptyList(), false)
+        val key = browse + filters.filterIsInstance<OmniSelect>().filter { it.sourceId == browse }.joinToString { it.value().orEmpty() }
+        return parseBrowseData(data).stopOnRepeat(key, page)
+    }
 
-        return parseBrowseData(data)
+    // Runs the query on every ticked source at once and merges what comes back.
+    private suspend fun searchTargets(page: Int, query: String, filters: FilterList): MangasPage {
+        val targets = filters.firstInstanceOrNull<SearchTargetsFilter>()?.selected()?.ifEmpty { null } ?: listOf(BROWSE_FICTIONZONE)
+        val pages = coroutineScope {
+            targets.map { target ->
+                async {
+                    runCatching {
+                        val request = if (target == BROWSE_FICTIONZONE) buildPlatformSearchRequest(page, query, filters) else omniSearchRequest(target, query, page)
+                        fetchBrowseData(request)?.let { parseBrowseData(it).stopOnRepeat("search|$target|$query", page) }
+                    }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+        }
+        if (pages.isEmpty()) throw Exception("Search failed on every selected source")
+        return MangasPage(pages.flatMap { it.mangas }.distinctBy { it.url }, pages.any { it.hasNextPage })
+    }
+
+    // AI semantic search uses the text query only. The endpoint needs a logged-in token.
+    private suspend fun aiSearch(page: Int, query: String): MangasPage {
+        val body = jsonInstance.encodeToJsonElement(AiSearchRequestDto(query, 20, (page - 1) * 20)).jsonObject
+        val data = fetchBrowseData(apiRequest("/ai/search", "POST", includeAuth = true, bodyJson = body)) ?: return MangasPage(emptyList(), false)
+        val mangas = data.results.orEmpty().filter { it.slug.isNotBlank() }.map { result ->
+            SManga.create().apply {
+                title = result.title ?: result.slug
+                url = result.slug
+                description = result.synopsis?.let { formatDescription(it) }
+                thumbnail_url = result.coverImageUrl
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { "https://cdn.fictionzone.net/insecure/rs:fill:165:250/$it.webp" }
+            }
+        }
+        return MangasPage(mangas, mangas.size >= 20)
     }
 
     // manga.url stores the bare identifier: a novel slug (single segment, e.g. "some-slug") or an
@@ -374,6 +426,7 @@ abstract class FictionZone :
         val resolvedMangaUrl = resolveMangaPath(manga.url)
         val isOmniportal = resolvedMangaUrl.startsWith("/omniportal/")
 
+        var expectedChapters = 0
         val (request, novelId, sourceId, sourceKey) = if (isOmniportal) {
             val parts = resolvedMangaUrl.removePrefix("/omniportal/").split("/")
             val srcId = parts[0]
@@ -382,29 +435,29 @@ abstract class FictionZone :
             Quadruple(req, "", srcId, srcKey)
         } else {
             val detailsRequest = buildMangaDetailsRequest(manga)
-            val detailsResponse = client.post(detailsRequest.url, detailsRequest.headers, Fetch.XHR, detailsRequest.body!!)
-            val id = jsonInstance.parseToJsonElement(detailsResponse.body.string()).jsonObject["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
+            val detailsResponse = postApi(detailsRequest)
+            val details = jsonInstance.parseToJsonElement(detailsResponse.body.string()).jsonObject["data"]!!.jsonObject
+            val id = details["id"]!!.jsonPrimitive.content
+            expectedChapters = details["total_chapters"]?.jsonPrimitive?.intOrNull ?: 0
             val req = apiRequest("/platform/chapter-lists?novel_id=$id")
             Quadruple(req, id, "", "")
         }
 
-        val response = client.post(request.url, request.headers, Fetch.XHR, request.body!!)
-        val data = response.parseAs<ApiEnvelope<ChapterListData>>().data ?: return emptyList()
+        val response = postApi(request)
+        val envelope = response.parseAs<ApiEnvelope<ChapterListData>>()
+        if (envelope.message?.contains("log in", ignoreCase = true) == true) throw Exception(LOGIN_REQUIRED)
+        val data = envelope.data ?: return emptyList()
+        if (data.chapters.isEmpty() && expectedChapters > 0) throw Exception(LOGIN_REQUIRED)
         val chapters = data.chapters.toMutableList()
 
         // Omniportal chapter lists are paginated
         if (isOmniportal) {
             val totalPages = data.pagination?.totalPages ?: 1
             for (p in 2..totalPages) {
-                try {
-                    val pageReq = apiRequest(
-                        "/omniportal/novels/chapters?source_id=$sourceId&source_key=$sourceKey&translate=en&engine=google-trans&page=$p",
-                    )
-                    val pageRes = client.post(pageReq.url, pageReq.headers, Fetch.XHR, pageReq.body!!)
-                    pageRes.parseAs<ApiEnvelope<ChapterListData>>().data?.chapters?.let { chapters.addAll(it) }
-                } catch (_: Exception) {
-                    break
-                }
+                val pageReq = apiRequest(
+                    "/omniportal/novels/chapters?source_id=$sourceId&source_key=$sourceKey&translate=en&engine=google-trans&page=$p",
+                )
+                postApi(pageReq).parseAs<ApiEnvelope<ChapterListData>>().data?.chapters?.let { chapters.addAll(it) }
             }
         }
 
@@ -435,6 +488,14 @@ abstract class FictionZone :
         }.reversed()
     }
 
+    private suspend fun postApi(request: Request): Response {
+        val response = client.post(request.url, request.headers, Fetch.XHR, request.body!!, ensureSuccess = false)
+        if (response.isSuccessful) return response
+        val body = response.body.string()
+        if (response.code == 401 || response.code == 403 || body.contains("log in", ignoreCase = true)) throw Exception(LOGIN_REQUIRED)
+        throw HttpException(response.code)
+    }
+
     override suspend fun fetchMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
@@ -446,7 +507,7 @@ abstract class FictionZone :
         val detailsDeferred = if (fetchDetails) {
             async {
                 val request = buildMangaDetailsRequest(manga)
-                parseMangaDetails(client.post(request.url, request.headers, Fetch.XHR, request.body!!))
+                parseMangaDetails(postApi(request))
             }
         } else {
             null
@@ -653,107 +714,73 @@ abstract class FictionZone :
         }
     }
 
+    override val supportsFilterFetching = true
+
+    override suspend fun fetchFilterData(): JsonElement {
+        suspend fun named(path: String) = runCatching {
+            fetchEnvelope<List<NamedIdDto>>(apiRequest(path)).orEmpty().map { IdNameDto(it.idString(), it.name) }
+        }.getOrDefault(emptyList())
+
+        val sources = runCatching {
+            fetchEnvelope<JsonElement>(apiRequest("/omniportal/sources"))
+                ?.jsonObject?.get("sources")?.let { it as? kotlinx.serialization.json.JsonArray }.orEmpty()
+                .mapNotNull { runCatching { jsonInstance.decodeFromJsonElement<OmniSourceDto>(it) }.getOrNull() }
+        }.getOrDefault(emptyList())
+
+        return FilterDataDto(named("/platform/genres"), named("/platform/tags"), sources).toJsonElement()
+    }
+
+    private suspend inline fun <reified T> fetchEnvelope(request: Request): T? = client.post(request.url, request.headers, Fetch.XHR, request.body!!).parseAs<ApiEnvelope<T>>().data
+
     override fun getFilterList(data: JsonElement?): FilterList {
+        val filterData = data?.let { runCatching { it.parseAs<FilterDataDto>() }.getOrNull() } ?: FilterDataDto()
+        val sources = filterData.sources
         val filters = mutableListOf<Filter<*>>()
 
+        filters.add(Filter.Header("Search: the text query runs on every ticked source"))
+        filters.add(
+            SearchTargetsFilter(
+                listOf(TargetCheckBox("Fiction Zone", BROWSE_FICTIONZONE, true)) +
+                    sources.filter { it.capabilities?.search == "full" }.map { TargetCheckBox(it.name, it.id, false) },
+            ),
+        )
         filters.add(AiSearchFilter())
+
         filters.add(Filter.Separator())
+        filters.add(Filter.Header("Browse: used when the search box is empty"))
+        filters.add(BrowseFilter(listOf("Fiction Zone" to BROWSE_FICTIONZONE) + sources.map { "OmniPortal: ${it.name}" to it.id }))
+        if (sources.isEmpty()) {
+            filters.add(Filter.Header("Log in to Fiction Zone in WebView, then reset to load the OmniPortal sources"))
+        }
+
+        filters.add(Filter.Separator())
+        filters.add(Filter.Header("Fiction Zone"))
         filters.add(SortFilter())
         filters.add(StatusSelectFilter())
         filters.add(WordCountMinFilter())
         filters.add(WordCountMaxFilter())
+        if (filterData.genres.isNotEmpty()) filters.add(GenreFilter(filterData.genres.map { it.id to it.name }))
+        if (filterData.tags.isNotEmpty()) filters.add(TagFilter(filterData.tags.map { it.id to it.name }))
 
-        val sources = getSources()
-        val genres = getGenres()
-        val tags = getTags()
-
-        val alwaysRefresh = preferences.getBoolean("always_refresh_metadata", false)
-        if (alwaysRefresh || sources.isEmpty() || genres.isEmpty() || tags.isEmpty()) {
-            Thread { refreshMetadata() }.start()
-        }
-
-        if (sources.isNotEmpty()) {
+        sources.forEach { source ->
+            val config = source.filterConfig ?: return@forEach
+            val selects = listOfNotNull(
+                config.sortOptions.takeIf { it.isNotEmpty() }?.let { OmniSelect(source.id, "sort", "Sort", it) },
+                config.categories?.toSelect(source.id, "category", "Category"),
+                config.status?.toSelect(source.id, "status", "Status"),
+                config.wordCount?.toSelect(source.id, "word_count", "Word Count"),
+                config.genderFilter?.toSelect(source.id, "gender", "Gender"),
+            )
+            if (selects.isEmpty()) return@forEach
             filters.add(Filter.Separator())
-            filters.add(Filter.Header("Omniportal sections (browse external portals)"))
-            filters.add(SourceFilter(sources))
-        }
-
-        if (genres.isNotEmpty()) {
-            filters.add(GenreFilter(genres))
-        }
-
-        if (tags.isNotEmpty()) {
-            filters.add(TagFilter(tags))
-        }
-
-        if (sources.isEmpty() && genres.isEmpty() && tags.isEmpty()) {
-            filters.add(Filter.Header("Filter data is downloading, reopen filters shortly"))
+            filters.add(Filter.Header("OmniPortal: ${source.name}"))
+            filters.addAll(selects)
         }
 
         return FilterList(filters)
     }
 
-    private fun getSources(): List<Pair<String, String>> {
-        val cached = preferences.getString("sources_cache", null) ?: return emptyList()
-        return try {
-            jsonInstance.decodeFromString(cached)
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun getGenres(): List<Pair<String, String>> {
-        val cached = preferences.getString("genres_cache", null) ?: return emptyList()
-        return try {
-            jsonInstance.decodeFromString(cached)
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun getTags(): List<Pair<String, String>> {
-        val cached = preferences.getString("tags_cache", null) ?: return emptyList()
-        return try {
-            jsonInstance.decodeFromString(cached)
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun refreshMetadata() {
-        try {
-            val genresReq = apiRequest("/platform/genres")
-            val genresData = client.newCall(genresReq).execute().parseAs<ApiEnvelope<List<NamedIdDto>>>().data
-            if (genresData != null) {
-                val genres = genresData.map { Pair(it.idString(), it.name) }
-                preferences.edit().putString("genres_cache", jsonInstance.encodeToString(genres)).apply()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        try {
-            val tagsReq = apiRequest("/platform/tags")
-            val tagsData = client.newCall(tagsReq).execute().parseAs<ApiEnvelope<List<NamedIdDto>>>().data
-            if (tagsData != null) {
-                val tags = tagsData.map { Pair(it.idString(), it.name) }
-                preferences.edit().putString("tags_cache", jsonInstance.encodeToString(tags)).apply()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        try {
-            val sourcesReq = apiRequest("/omniportal/sources")
-            val sourcesData = client.newCall(sourcesReq).execute().parseAs<ApiEnvelope<SourcesData>>().data?.sources
-            if (sourcesData != null) {
-                val sources = sourcesData.map { Pair(it.idString(), it.name) }
-                preferences.edit().putString("sources_cache", jsonInstance.encodeToString(sources)).apply()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
+    private fun OmniOptionGroupDto.toSelect(sourceId: String, key: String, name: String): OmniSelect? = options.takeIf { it.isNotEmpty() }?.let { OmniSelect(sourceId, key, label ?: name, it) }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         // Access token
@@ -772,34 +799,6 @@ abstract class FictionZone :
             entryValues = arrayOf("html", "api")
             setDefaultValue("html")
             summary = "HTML gives full content; API is faster but may cut off long chapters."
-        }.also(screen::addPreference)
-
-        // Refresh metadata
-        SwitchPreferenceCompat(screen.context).apply {
-            key = "always_refresh_metadata"
-            title = "Always Refresh Metadata"
-            summary = "When enabled, fetches latest sources, genres, and tags each time filters are loaded. When disabled, uses cached data."
-            setDefaultValue(false)
-        }.also(screen::addPreference)
-
-        // Reset cache
-        SwitchPreferenceCompat(screen.context).apply {
-            key = "reset_metadata_cache"
-            title = "Reset filter cache"
-            summary = "Toggle to clear cached omniportal sources, genres and tags. They re-download the next time filters open."
-            setDefaultValue(false)
-            setOnPreferenceChangeListener { _, newValue ->
-                if (newValue as Boolean) {
-                    preferences.edit()
-                        .remove("sources_cache")
-                        .remove("genres_cache")
-                        .remove("tags_cache")
-                        .apply()
-                    false
-                } else {
-                    true
-                }
-            }
         }.also(screen::addPreference)
     }
 
@@ -850,8 +849,25 @@ abstract class FictionZone :
     class TagFilter(tags: List<Pair<String, String>>) : Filter.Group<TagCheckBox>("Tags", tags.map { TagCheckBox(it.first, it.second) })
     class TagCheckBox(val id: String, name: String) : Filter.TriState(name)
 
-    class SourceFilter(sources: List<Pair<String, String>>) : Filter.Select<String>("Source", arrayOf("Fiction Zone", "All Sources") + sources.map { it.second }.toTypedArray()) {
-        val sourceIds = listOf("fictionzone", "all") + sources.map { it.first }
-        fun toUriPart(): String = sourceIds[state]
+    class TargetCheckBox(name: String, val id: String, state: Boolean) : Filter.CheckBox(name, state)
+
+    class SearchTargetsFilter(targets: List<TargetCheckBox>) : Filter.Group<TargetCheckBox>("Search in", targets) {
+        fun selected(): List<String> = state.filter { it.state }.map { it.id }
+    }
+
+    class BrowseFilter(private val targets: List<Pair<String, String>>) : Filter.Select<String>("Browse", targets.map { it.first }.toTypedArray()) {
+        fun selected(): String = targets[state].second
+    }
+
+    class OmniSelect(val sourceId: String, val key: String, name: String, private val options: List<OmniOptionDto>) : Filter.Select<String>(name, options.map { it.label }.toTypedArray(), options.indexOfFirst { it.default }.coerceAtLeast(0)) {
+        fun value(): String? = options.getOrNull(state)?.value
+    }
+
+    companion object {
+        private const val BROWSE_FICTIONZONE = "fictionzone"
     }
 }
+
+private const val LOGIN_REQUIRED = "Login required, open in WebView"
+private val ACCESS_TOKEN_COOKIE_REGEX = Regex("""fz_access_token=([^;]+)""")
+private val JWT_EXP_REGEX = Regex(""""exp"\s*:\s*(\d+)""")
