@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.novelextension.en.wattpad
 import android.content.SharedPreferences
 import androidx.preference.CheckBoxPreference
 import androidx.preference.PreferenceScreen
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
@@ -124,7 +125,13 @@ abstract class Wattpad :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         // Details and chapters both come from the same story-info endpoint - fetch it once.
-        val story = json.decodeFromString<StoryDetails>(client.get(storyInfoUrl(mangaPath.resolve(manga.url)), headers, Fetch.XHR).body.string())
+        val response = client.get(storyInfoUrl(mangaPath.resolve(manga.url)), headers, Fetch.XHR, ensureSuccess = false)
+        val body = response.body.string()
+        if (!response.isSuccessful) {
+            if (body.contains("\"error_code\":1017")) throw Exception("Novel removed from site")
+            throw HttpException(response.code)
+        }
+        val story = json.decodeFromString<StoryDetails>(body)
 
         val updatedManga = if (fetchDetails) parseMangaDetails(story) else manga
         val updatedChapters = if (fetchChapters) parseChapterList(story) else chapters
@@ -139,7 +146,7 @@ abstract class Wattpad :
         status = if (story.completed) SManga.COMPLETED else SManga.ONGOING
         description = buildString {
             if (story.isPaywalled) append("!! Contains Paid Chapters !!\n\n")
-            append(story.description)
+            append(story.description.orEmpty())
         }.trim()
     }
 
@@ -247,7 +254,7 @@ abstract class Wattpad :
     @Serializable
     class StoryDetails(
         val title: String = "",
-        val description: String = "",
+        val description: String? = null,
         val cover: String = "",
         val completed: Boolean = false,
         val isPaywalled: Boolean = false,
