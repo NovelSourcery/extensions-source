@@ -5,14 +5,15 @@ plugins {
 }
 
 keiyoushi {
-    name = "BoxNovel"
-    versionCode = 4
-    contentWarning = ContentWarning.SAFE
-    theme = "madaranovel"
+    name = "NovelNice"
+    versionCode = 15
+    contentWarning = ContentWarning.MIXED
+    libVersion = "1.6"
 
     source {
         lang = "en"
         baseUrl = "https://novelnice.com"
+        id = 7944537582591806060L
     }
 
     deeplink {
