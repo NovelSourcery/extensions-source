@@ -8,7 +8,6 @@ keiyoushi {
     name = "Shanghai Fantasy"
     versionCode = 10
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "en"

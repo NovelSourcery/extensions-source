@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.empirenovel
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stripChapterNumberPrefix
@@ -32,9 +32,9 @@ abstract class EmpireNovel :
 
     override val supportsLatest = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = catalogue(page, "", "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = catalogue(page, "", "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/?page=$page", headers, Fetch.DOCUMENT).asJsoup()
         val mangas = document.select(".home_release .col_home").mapNotNull { item ->
             val link = item.selectFirst("h4 a") ?: return@mapNotNull null
@@ -60,7 +60,7 @@ abstract class EmpireNovel :
                 SManga.create().apply {
                     this.url = result.slug
                     title = result.name
-                    thumbnail_url = "$baseUrl/uploads/novel/${result.slug}/cover/cover_thumb.jpg".takeIf { result.cover != null && result.cover != 0 }
+                    thumbnailUrl = "$baseUrl/uploads/novel/${result.slug}/cover/cover_thumb.jpg".takeIf { result.cover != null && result.cover != 0 }
                 }
             },
             false,
@@ -86,7 +86,7 @@ abstract class EmpireNovel :
         return SManga.create().apply {
             url = slug
             title = name.trim()
-            thumbnail_url = item.selectFirst("img")?.let { it.attr("abs:data-src").ifEmpty { it.attr("abs:src") } }
+            thumbnailUrl = item.selectFirst("img")?.let { it.attr("abs:data-src").ifEmpty { it.attr("abs:src") } }
         }
     }
 
@@ -102,7 +102,7 @@ abstract class EmpireNovel :
         return parseDetails(client.get("$baseUrl/novel/$slug", headers, Fetch.DOCUMENT).asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -115,7 +115,7 @@ abstract class EmpireNovel :
 
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1[itemprop]")?.text().orEmpty()
-        thumbnail_url = document.selectFirst("img.show_image")?.let { it.attr("abs:data-src").ifEmpty { it.attr("abs:src") } }
+        thumbnailUrl = document.selectFirst("img.show_image")?.let { it.attr("abs:data-src").ifEmpty { it.attr("abs:src") } }
         author = document.select("[itemprop=author]").text().ifEmpty { null }
         genre = document.select("[itemprop=genre]").joinToString { it.text() }
         // The summary is split into a visible part, a "..." span and a hidden remainder.
@@ -124,10 +124,10 @@ abstract class EmpireNovel :
         }?.wholeText()?.replace(Regex(""" +\n"""), "\n")?.trim()
         val statusText = document.select(".show_details > div").firstOrNull { it.text().trim().startsWith("Status") }?.select("span")?.text()?.trim()
         status = when (statusText) {
-            "Ongoing" -> SManga.ONGOING
-            "Completed" -> SManga.COMPLETED
-            "Abandoned" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "Ongoing" -> SManga.Status.ONGOING
+            "Completed" -> SManga.Status.COMPLETED
+            "Abandoned" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -142,7 +142,7 @@ abstract class EmpireNovel :
             SChapter.create().apply {
                 url = "$slug/${path[1]}"
                 this.name = name.stripChapterNumberPrefix()
-                chapter_number = path[1].toFloatOrNull() ?: -1f
+                chapterNumber = path[1].toFloatOrNull() ?: -1f
             }
         }
     }

@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.ar.rewayatclub
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -45,16 +45,16 @@ abstract class RewayatClub :
     /** [SManga.url] stored as a bare slug via [mangaPathTemplate]. */
     private val mangaPathTemplate = SlugPath("/novel/")
 
-    private fun buildPopularMangaRequest(page: Int): Request = GET("$apiUrl/api/novels?page=$page", headers)
+    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$apiUrl/api/novels?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         return parseNovelsResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    private fun buildLatestUpdatesRequest(page: Int): Request = GET("$apiUrl/api/novels?page=$page", headers)
+    private fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$apiUrl/api/novels?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         return parseNovelsResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
@@ -67,7 +67,7 @@ abstract class RewayatClub :
 
     private fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         val q = java.net.URLEncoder.encode(query, "UTF-8")
-        return GET("$apiUrl/api/novels?page=$page&search=$q", headers)
+        return Request.Builder().url("$apiUrl/api/novels?page=$page&search=$q").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -77,7 +77,7 @@ abstract class RewayatClub :
 
     private fun buildMangaDetailsRequest(manga: SManga): Request {
         val slug = mangaPathTemplate.resolve(manga.url).substringAfterLast("/")
-        return GET("$apiUrl/api/novels/$slug", headers)
+        return Request.Builder().url("$apiUrl/api/novels/$slug").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
@@ -90,7 +90,7 @@ abstract class RewayatClub :
         return json.decodeFromString<NovelItem>(response.body.string()).toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -106,13 +106,13 @@ abstract class RewayatClub :
             SManga.create().apply {
                 url = mangaPathTemplate.slug("/novel/${item.slug}")
                 title = item.arabic
-                thumbnail_url = "$apiUrl${item.poster_url}"
+                thumbnailUrl = "$apiUrl${item.poster_url}"
                 description = item.about
                 genre = item.genre.joinToString { it.arabic }
                 status = when (item.get_novel_status) {
-                    "مكتملة" -> SManga.COMPLETED
-                    "مستمرة" -> SManga.ONGOING
-                    else -> SManga.UNKNOWN
+                    "مكتملة" -> SManga.Status.COMPLETED
+                    "مستمرة" -> SManga.Status.ONGOING
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         } else {
@@ -173,10 +173,10 @@ abstract class RewayatClub :
                 url = "/novel/$novelSlug/${ch.number}"
                 name = ch.title
                 scanlator = ch.uploader?.username
-                chapter_number = ch.number.toFloat()
-                date_upload = DATE_FORMAT.tryParseDateTime(ch.date)
+                chapterNumber = ch.number.toFloat()
+                dateUpload = DATE_FORMAT.tryParseDateTime(ch.date)
             }
-        }.sortedByDescending { it.chapter_number }
+        }.sortedByDescending { it.chapterNumber }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
@@ -326,12 +326,12 @@ abstract class RewayatClub :
     private fun NovelItem.toSManga() = SManga.create().apply {
         url = mangaPathTemplate.slug("/novel/$slug")
         title = arabic
-        thumbnail_url = "$apiUrl${poster_url}"
+        thumbnailUrl = "$apiUrl${poster_url}"
         genre = this@toSManga.genre.joinToString { it.arabic }
         status = when (get_novel_status) {
-            "مكتملة" -> SManga.COMPLETED
-            "مستمرة" -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            "مكتملة" -> SManga.Status.COMPLETED
+            "مستمرة" -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 

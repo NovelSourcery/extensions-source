@@ -1,19 +1,19 @@
 package eu.kanade.tachiyomi.novelextension.ar.seanovel
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -60,10 +60,10 @@ abstract class SeaNovel :
     private fun buildPopularMangaRequest(page: Int): Request {
         val limit = 50
         val offset = (page - 1) * limit
-        return GET("$baseUrl/api/novels?sort=views&page=1&limit=$limit&offset=$offset", headers)
+        return Request.Builder().url("$baseUrl/api/novels?sort=views&page=1&limit=$limit&offset=$offset").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val response = client.get(request.url, request.headers, Fetch.XHR)
         val body = response.body.string()
@@ -74,10 +74,10 @@ abstract class SeaNovel :
     private fun buildLatestUpdatesRequest(page: Int): Request {
         val limit = 50
         val offset = (page - 1) * limit
-        return GET("$baseUrl/api/novels?sort=latest&page=1&limit=$limit&offset=$offset", headers)
+        return Request.Builder().url("$baseUrl/api/novels?sort=latest&page=1&limit=$limit&offset=$offset").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         val response = client.get(request.url, request.headers, Fetch.XHR)
         val body = response.body.string()
@@ -87,7 +87,7 @@ abstract class SeaNovel :
 
     private fun buildSearchMangaRequest(page: Int, query: String): Request {
         val encodedQuery = java.net.URLEncoder.encode(query.trim(), "UTF-8")
-        return GET("$baseUrl/api/search-index?q=$encodedQuery&__page=$page", headers)
+        return Request.Builder().url("$baseUrl/api/search-index?q=$encodedQuery&__page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -114,7 +114,7 @@ abstract class SeaNovel :
 
     private fun buildMangaDetailsRequest(manga: SManga): Request {
         val slug = mangaPathTemplate.resolve(manga.url).substringAfterLast("/")
-        return GET("$baseUrl/api/novel/$slug", headers)
+        return Request.Builder().url("$baseUrl/api/novel/$slug").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
@@ -127,7 +127,7 @@ abstract class SeaNovel :
         return json.decodeFromString<NovelDto>(response.body.string()).toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -249,14 +249,14 @@ abstract class SeaNovel :
         title = titleAr.ifEmpty { titleOriginal }
         author = this@toSManga.author
         description = this@toSManga.description
-        thumbnail_url = "$baseUrl/api/novel/$slug/cover?v=$coverVersion"
+        thumbnailUrl = "$baseUrl/api/novel/$slug/cover?v=$coverVersion"
         genre = genres.joinToString()
         status = when (this@toSManga.status) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -264,8 +264,8 @@ abstract class SeaNovel :
         val chapterId = id.toInt()
         url = "/novels/$novelSlug/chapters/$chapterId"
         name = title
-        chapter_number = id.toFloat()
-        date_upload = dateFormatter.tryParseDateTime(date)
+        chapterNumber = id.toFloat()
+        dateUpload = dateFormatter.tryParseDateTime(date)
     }
 
     @Serializable

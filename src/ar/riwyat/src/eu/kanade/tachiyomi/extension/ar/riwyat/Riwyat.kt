@@ -1,14 +1,14 @@
 package eu.kanade.tachiyomi.novelextension.ar.riwyat
 
 import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SManga
 import okhttp3.Headers
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -74,20 +74,20 @@ abstract class Riwyat : MadaraNovel() {
      */
     private fun browserHeaders(): Headers = headersBuilder().build()
 
-    override fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/page/$page/?s=&post_type=wp-manga", browserHeaders())
+    override fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/page/$page/?s=&post_type=wp-manga").headers(browserHeaders()).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/page/$page/?s=&post_type=wp-manga&m_orderby=latest", browserHeaders())
+    override fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/page/$page/?s=&post_type=wp-manga&m_orderby=latest").headers(browserHeaders()).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request = super.buildSearchMangaRequest(page, query, filters).newBuilder()
         .headers(browserHeaders())
         .build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         return parseCeneleNovels(client.get(request.url, request.headers, Fetch.DOCUMENT).asJsoup())
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         return parseCeneleNovels(client.get(request.url, request.headers, Fetch.DOCUMENT).asJsoup())
     }
@@ -97,9 +97,9 @@ abstract class Riwyat : MadaraNovel() {
         return parseCeneleNovels(client.get(request.url, request.headers, Fetch.DOCUMENT).asJsoup())
     }
 
-    override fun buildChapterListRequest(manga: SManga): Request = GET(baseUrl + manga.url, browserHeaders())
+    override fun buildChapterListRequest(manga: SManga): Request = Request.Builder().url(baseUrl + manga.url).headers(browserHeaders()).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override fun buildMangaDetailsRequest(manga: SManga): Request = GET(baseUrl + manga.url, browserHeaders())
+    override fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(baseUrl + manga.url).headers(browserHeaders()).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     private fun parseCeneleNovels(doc: Document): MangasPage {
         val novels = doc.select(
@@ -119,7 +119,7 @@ abstract class Riwyat : MadaraNovel() {
                 SManga.create().apply {
                     this.url = url.removePrefix(baseUrl)
                     this.title = title
-                    thumbnail_url = thumbnail
+                    thumbnailUrl = thumbnail
                 }
             } catch (_: Exception) {
                 null

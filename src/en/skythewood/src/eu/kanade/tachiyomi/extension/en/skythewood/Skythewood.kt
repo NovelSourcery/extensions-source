@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.novelextension.en.skythewood
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.nodes.Document
@@ -24,9 +24,9 @@ abstract class Skythewood :
 
     override val supportsLatest = false
 
-    override suspend fun getPopularManga(page: Int): MangasPage = MangasPage(fetchProjects(), false)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = MangasPage(fetchProjects(), false)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val needle = query.trim()
@@ -51,10 +51,10 @@ abstract class Skythewood :
                     title = ""
                 }
             }
-            element.selectFirst("img")?.let { project.thumbnail_url = it.attr("abs:src") }
+            element.selectFirst("img")?.let { project.thumbnailUrl = it.attr("abs:src") }
             if (project.title.isEmpty() && text.isNotEmpty()) {
                 project.title = text.trimEnd(':', ' ', ' ')
-                if (project.thumbnail_url == null) project.thumbnail_url = cover
+                if (project.thumbnailUrl == null) project.thumbnailUrl = cover
             }
         }
         return projects.values.filter { it.title.isNotEmpty() }
@@ -68,7 +68,7 @@ abstract class Skythewood :
         return parseDetails(document).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -80,10 +80,10 @@ abstract class Skythewood :
 
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst(".post-title")?.text()?.trim().orEmpty()
-        thumbnail_url = document.selectFirst(".post-body img")?.attr("abs:src")
+        thumbnailUrl = document.selectFirst(".post-body img")?.attr("abs:src")
         author = document.select(".post-body b").firstOrNull { it.text().startsWith("Author") }
             ?.text()?.substringAfter(':')?.trim()?.ifEmpty { null }
-        status = SManga.UNKNOWN
+        status = SManga.Status.UNKNOWN
     }
 
     private fun parseChapters(document: Document): List<SChapter> {
@@ -101,7 +101,7 @@ abstract class Skythewood :
             chapters += SChapter.create().apply {
                 url = path
                 this.name = listOfNotNull(volume, name).joinToString(" - ")
-                chapter_number = CHAPTER_NUMBER.find(name)?.groupValues?.get(1)?.toFloatOrNull()
+                chapterNumber = CHAPTER_NUMBER.find(name)?.groupValues?.get(1)?.toFloatOrNull()
                     ?: if (name.startsWith("Prologue", ignoreCase = true)) 0f else -1f
             }
         }

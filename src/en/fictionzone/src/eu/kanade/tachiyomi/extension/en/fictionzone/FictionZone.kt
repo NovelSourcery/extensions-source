@@ -5,23 +5,22 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.network.HttpException
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
@@ -127,12 +126,12 @@ abstract class FictionZone :
             body = bodyJson,
         )
 
-        return POST(apiUrl, this.headers, envelope.toJsonRequestBody(requestJson))
+        return Request.Builder().url(apiUrl).headers(this.headers).post(envelope.toJsonRequestBody(requestJson)).build()
     }
 
     private fun buildPopularMangaRequest(page: Int): Request = apiRequest("/platform/browse?page=$page&page_size=20&sort_by=bookmark_count&sort_order=desc&include_genres=true")
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val envelope = client.post(request.url, request.headers, Fetch.XHR, request.body!!).parseAs<ApiEnvelope<BrowseData>>()
         return parseBrowseData(envelope.data ?: return MangasPage(emptyList(), false))
@@ -155,7 +154,7 @@ abstract class FictionZone :
                 novel.synopsis?.takeIf { it.isNotBlank() }?.let { description = formatDescription(it) }
 
                 val img = novel.image?.takeIf { it.isNotBlank() } ?: novel.coverImage?.takeIf { it.isNotBlank() }
-                thumbnail_url = img?.let { if (it.startsWith("http")) it else "https://cdn.fictionzone.net/insecure/rs:fill:165:250/$it.webp" }
+                thumbnailUrl = img?.let { if (it.startsWith("http")) it else "https://cdn.fictionzone.net/insecure/rs:fill:165:250/$it.webp" }
             }
         }
 
@@ -173,7 +172,7 @@ abstract class FictionZone :
 
     private fun buildLatestUpdatesRequest(page: Int): Request = apiRequest("/platform/browse?page=$page&page_size=20&sort_by=created_at&sort_order=desc&include_genres=true")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         val envelope = client.post(request.url, request.headers, Fetch.XHR, request.body!!).parseAs<ApiEnvelope<BrowseData>>()
         return parseBrowseData(envelope.data ?: return MangasPage(emptyList(), false))
@@ -319,7 +318,7 @@ abstract class FictionZone :
                 title = result.title ?: result.slug
                 url = result.slug
                 description = result.synopsis?.let { formatDescription(it) }
-                thumbnail_url = result.coverImageUrl
+                thumbnailUrl = result.coverImageUrl
                     ?.takeIf { it.isNotBlank() }
                     ?.let { "https://cdn.fictionzone.net/insecure/rs:fill:165:250/$it.webp" }
             }
@@ -402,20 +401,20 @@ abstract class FictionZone :
             genre = (genresList + tagsList).joinToString()
 
             status = when (data.status?.jsonPrimitive?.contentOrNull) {
-                "1", "ongoing" -> SManga.ONGOING
+                "1", "ongoing" -> SManga.Status.ONGOING
 
-                "2", "completed" -> SManga.COMPLETED
+                "2", "completed" -> SManga.Status.COMPLETED
 
                 else -> when (data.status?.jsonPrimitive?.intOrNull) {
-                    1 -> SManga.ONGOING
-                    2 -> SManga.COMPLETED
-                    else -> SManga.UNKNOWN
+                    1 -> SManga.Status.ONGOING
+                    2 -> SManga.Status.COMPLETED
+                    else -> SManga.Status.UNKNOWN
                 }
             }
 
             val img = data.image?.takeIf { it.isNotBlank() } ?: data.coverImage?.takeIf { it.isNotBlank() }
             if (img != null) {
-                thumbnail_url = if (img.startsWith("http")) img else "https://cdn.fictionzone.net/insecure/rs:fill:165:250/$img.webp"
+                thumbnailUrl = if (img.startsWith("http")) img else "https://cdn.fictionzone.net/insecure/rs:fill:165:250/$img.webp"
             }
 
             author = data.author ?: data.contributors.firstOrNull()?.displayName
@@ -477,13 +476,13 @@ abstract class FictionZone :
                 // API format is "yyyy-MM-dd HH:mm:ss" (confirmed live) - a bare "yyyy-MM-dd"
                 // formatter here silently fails to parse it (trailing time left unconsumed) and
                 // every chapter date was defaulting to 0L/epoch.
-                date_upload = chapter.publishedDate?.let { dateStr ->
+                dateUpload = chapter.publishedDate?.let { dateStr ->
                     runCatching {
                         LocalDateTime.parse(dateStr, dateFormat).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     }.getOrDefault(0L)
                 } ?: 0L
 
-                chapter_number = chapter.chapterNumber?.toFloat() ?: -1f
+                chapterNumber = chapter.chapterNumber?.toFloat() ?: -1f
             }
         }.reversed()
     }
@@ -496,7 +495,7 @@ abstract class FictionZone :
         throw HttpException(response.code)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,

@@ -8,7 +8,6 @@ keiyoushi {
     name = "Lnori"
     versionCode = 11
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         id = 787226943935256051L

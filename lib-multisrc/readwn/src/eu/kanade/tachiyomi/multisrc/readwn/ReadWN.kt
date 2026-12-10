@@ -1,18 +1,17 @@
 package eu.kanade.tachiyomi.multisrc.readwn
 
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.setNameWithoutNumber
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
@@ -69,10 +68,10 @@ abstract class ReadWN :
     protected open fun buildPopularMangaRequest(page: Int): Request {
         // /list/all/all-newstime-{page-1}.html
         val url = "$baseUrl/list/all/all-newstime-${page - 1}.html"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildPopularMangaRequest(page)).execute(), popularMangaSelector(), popularMangaNextPageSelector(), ::popularMangaFromElement)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildPopularMangaRequest(page)).execute(), popularMangaSelector(), popularMangaNextPageSelector(), ::popularMangaFromElement)
 
     protected fun parseMangaListResponse(
         response: Response,
@@ -97,7 +96,7 @@ abstract class ReadWN :
             }
         }
         title = element.selectFirst("h4")?.text() ?: ""
-        thumbnail_url = element.selectFirst(".novel-cover img")?.let {
+        thumbnailUrl = element.selectFirst(".novel-cover img")?.let {
             val src = it.attr("data-src").ifEmpty { it.attr("src") }
             if (src.startsWith("/")) "$baseUrl$src" else src
         }
@@ -109,10 +108,10 @@ abstract class ReadWN :
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request {
         val url = "$baseUrl/list/all/all-lastdotime-${page - 1}.html"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildLatestUpdatesRequest(page)).execute(), latestUpdatesSelector(), latestUpdatesNextPageSelector(), ::latestUpdatesFromElement)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildLatestUpdatesRequest(page)).execute(), latestUpdatesSelector(), latestUpdatesNextPageSelector(), ::latestUpdatesFromElement)
 
     protected open fun latestUpdatesSelector() = popularMangaSelector()
 
@@ -132,15 +131,13 @@ abstract class ReadWN :
                 .add("keyboard", query)
                 .build()
 
-            return POST(
-                "$baseUrl/e/search/index.php",
+            return Request.Builder().url("$baseUrl/e/search/index.php").headers(
                 headers.newBuilder()
                     .add("Content-Type", "application/x-www-form-urlencoded")
                     .add("Referer", "$baseUrl/search.html")
                     .add("Origin", baseUrl)
                     .build(),
-                body,
-            )
+            ).post(body).build()
         }
 
         // Otherwise, use filters with list URL
@@ -187,7 +184,7 @@ abstract class ReadWN :
         }
 
         val url = "$baseUrl/list/$genre/$status-$sort-${page - 1}.html"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseMangaListResponse(client.newCall(buildSearchMangaRequest(page, query, filters)).execute(), searchMangaSelector(), searchMangaNextPageSelector(), ::searchMangaFromElement)
@@ -200,9 +197,9 @@ abstract class ReadWN :
 
     // ======================== Details + Chapters ========================
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -222,7 +219,7 @@ abstract class ReadWN :
     protected open fun mangaDetailsParse(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1.novel-title")?.text() ?: ""
         author = document.selectFirst("span[itemprop=author]")?.text()
-        thumbnail_url = document.selectFirst("figure.cover img")?.let {
+        thumbnailUrl = document.selectFirst("figure.cover img")?.let {
             val src = it.attr("data-src").ifEmpty { it.attr("src") }
             if (src.startsWith("/")) "$baseUrl$src" else src
         }
@@ -234,9 +231,9 @@ abstract class ReadWN :
         document.select("div.header-stats span").forEach { span ->
             if (span.selectFirst("small")?.text() == "Status") {
                 status = when (span.selectFirst("strong")?.text()?.lowercase()) {
-                    "ongoing" -> SManga.ONGOING
-                    "completed" -> SManga.COMPLETED
-                    else -> SManga.UNKNOWN
+                    "ongoing" -> SManga.Status.ONGOING
+                    "completed" -> SManga.Status.COMPLETED
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         }
@@ -252,7 +249,7 @@ abstract class ReadWN :
         if (lastPage == 0 || chapters.isEmpty()) return chapters.reversed()
 
         val lastListedNo = chapterNo(chapters.last().url) ?: chapters.size
-        val tail = client.newCall(GET(lastPageLink!!.attr("abs:href"), headers)).execute().requireSuccess().asJsoup()
+        val tail = client.newCall(Request.Builder().url(lastPageLink!!.attr("abs:href")).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().requireSuccess().asJsoup()
             .let(::parseChapterElements)
             .mapNotNull { chapter -> chapterNo(chapter.url)?.takeIf { it > lastListedNo }?.let { it to chapter } }
             .sortedBy { it.first }
@@ -270,8 +267,8 @@ abstract class ReadWN :
         for (i in (lastListedNo + 1) until firstTailNo) {
             chapters.add(generatedChapter(novelPath, i))
         }
-        regular.forEach { (number, chapter) -> chapters.add(chapter.apply { chapter_number = number.toFloat() }) }
-        strays.forEach { (_, chapter) -> chapters.add(chapter.apply { chapter_number = -1f }) }
+        regular.forEach { (number, chapter) -> chapters.add(chapter.apply { chapterNumber = number.toFloat() }) }
+        strays.forEach { (_, chapter) -> chapters.add(chapter.apply { chapterNumber = -1f }) }
 
         return chapters.reversed()
     }
@@ -282,11 +279,11 @@ abstract class ReadWN :
                 setUrlWithoutDomain(it.attr("abs:href"))
                 url = storedChapterUrl(url)
             }
-            chapter_number = (chapterNo(url) ?: index + 1).toFloat()
+            chapterNumber = (chapterNo(url) ?: index + 1).toFloat()
             setNameWithoutNumber(element.selectFirst("a .chapter-title")?.text().orEmpty())
 
             val releaseTime = element.selectFirst("a .chapter-update")?.text()
-            date_upload = releaseTime?.let { parseRelativeDate(it) } ?: 0L
+            dateUpload = releaseTime?.let { parseRelativeDate(it) } ?: 0L
         }
     }
 
@@ -305,7 +302,7 @@ abstract class ReadWN :
     private fun generatedChapter(novelPath: String, number: Int) = SChapter.create().apply {
         url = storedChapterUrl(novelPath.replace(".html", "_$number.html"))
         name = ""
-        chapter_number = number.toFloat()
+        chapterNumber = number.toFloat()
     }
 
     private fun parseRelativeDate(dateStr: String): Long {
@@ -347,7 +344,7 @@ abstract class ReadWN :
     // ======================== Novel Content ========================
 
     override suspend fun fetchPageText(page: Page): String {
-        val response = client.newCall(GET(chapterPathTemplate.absolute(baseUrl, page.url), headers)).execute()
+        val response = client.newCall(Request.Builder().url(chapterPathTemplate.absolute(baseUrl, page.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val content = response.asJsoup().selectFirst(".chapter-content") ?: return ""
         content.select("script, div[align=center]:has(script)").remove()
         return content.html()

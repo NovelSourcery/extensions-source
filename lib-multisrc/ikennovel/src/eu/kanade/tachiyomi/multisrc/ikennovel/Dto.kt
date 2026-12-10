@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.multisrc.ikennovel
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.tryParse
@@ -79,15 +79,15 @@ class Post(
     fun toSManga(totalChapterCount: Int? = null) = SManga.create().apply {
         url = slug
         title = postTitle
-        thumbnail_url = featuredImage
+        thumbnailUrl = featuredImage
         author = this@Post.author?.trim()?.takeIf { it.isNotEmpty() }
         artist = this@Post.artist?.trim()?.takeIf { it.isNotEmpty() }
         genre = genres.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct().joinToString().takeIf { it.isNotEmpty() }
         status = when (seriesStatus) {
-            "ONGOING", "COMING_SOON", "MASS_RELEASED" -> SManga.ONGOING
-            "COMPLETED" -> SManga.COMPLETED
-            "CANCELLED", "DROPPED" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ONGOING", "COMING_SOON", "MASS_RELEASED" -> SManga.Status.ONGOING
+            "COMPLETED" -> SManga.Status.COMPLETED
+            "CANCELLED", "DROPPED" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         memo = buildJsonObject { put("id", id) }
 
@@ -141,7 +141,7 @@ class Chapter(
     fun toSChapter(seriesSlug: String) = SChapter.create().apply {
         val numberText = number.content
         url = id.toString()
-        chapter_number = numberText.toFloatOrNull() ?: -1f
+        chapterNumber = numberText.toFloatOrNull() ?: -1f
         name = buildString {
             if (isLocked) append("🔒 ")
             append("Chapter ")
@@ -151,7 +151,7 @@ class Chapter(
                 append(it)
             }
         }
-        date_upload = Instant.tryParse(createdAt)
+        dateUpload = Instant.tryParse(createdAt)
         memo = buildJsonObject {
             put("seriesSlug", seriesSlug)
             put("slug", slug)

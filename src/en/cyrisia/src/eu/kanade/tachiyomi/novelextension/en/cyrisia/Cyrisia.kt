@@ -1,18 +1,18 @@
 package eu.kanade.tachiyomi.novelextension.en.cyrisia
 
 import android.util.Base64
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
 import keiyoushi.zip.Entry
@@ -27,6 +27,7 @@ import kotlinx.serialization.Serializable
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import okio.Buffer
 import okio.buffer
 import org.jsoup.Jsoup
@@ -40,12 +41,12 @@ abstract class Cyrisia :
 
     override val supportsLatest = false
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val all = fetchBookshelf().sortedBy { it.name.lowercase() }
         return paginate(all, page)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val all = fetchBookshelf().filter { it.name.contains(query, ignoreCase = true) }
@@ -60,7 +61,7 @@ abstract class Cyrisia :
             SManga.create().apply {
                 url = entry.name
                 title = entry.name
-                thumbnail_url = entry.cover?.let { baseUrl + it.escapeCoverUrl() }
+                thumbnailUrl = entry.cover?.let { baseUrl + it.escapeCoverUrl() }
             }
         }
         return MangasPage(mangas, from + PAGE_SIZE < list.size)
@@ -85,7 +86,7 @@ abstract class Cyrisia :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -102,7 +103,7 @@ abstract class Cyrisia :
                     url = "$baseUrl/bibi-bookshelf".toHttpUrl().newBuilder()
                         .addPathSegment(seriesName).addPathSegment(filename).build().encodedPath
                     name = filename.removeSuffix(".epub")
-                    chapter_number = (index + 1).toFloat()
+                    chapterNumber = (index + 1).toFloat()
                 }
             }?.reversed() ?: chapters
         } else {
@@ -266,7 +267,7 @@ abstract class Cyrisia :
             tail.copyOfRange(cdWithinTail.toInt(), (cdWithinTail + eocd.cdSize).toInt())
         } else {
             val cdStart = zipStart + eocd.cdOffset
-            client.newCall(GET(url, zipHeaders).newBuilder().range(cdStart..<cdStart + eocd.cdSize).build()).execute().body.bytes()
+            client.newCall(Request.Builder().url(url).headers(zipHeaders).cacheControl(DEFAULT_CACHE_CONTROL).build().newBuilder().range(cdStart..<cdStart + eocd.cdSize).build()).execute().body.bytes()
         }
         val entries = parseCentralDirectory(cd).map {
             Entry(it.name, it.method, it.compressedSize, zipStart + it.localHeaderOffset, it.localHeaderAllowance)
@@ -302,15 +303,15 @@ abstract class Cyrisia :
         fun toSManga(seriesName: String): SManga = SManga.create().apply {
             url = seriesName
             title = titleEn ?: romaji ?: seriesName
-            thumbnail_url = coverUrl
+            thumbnailUrl = coverUrl
             description = synopsis
             genre = (genres + tags).distinct().joinToString()
             status = when (publicationStatus) {
-                "ongoing" -> SManga.ONGOING
-                "finished", "completed" -> SManga.COMPLETED
-                "cancelled" -> SManga.CANCELLED
-                "hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "finished", "completed" -> SManga.Status.COMPLETED
+                "cancelled" -> SManga.Status.CANCELLED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
 
             val altTitles = listOfNotNull(romaji, titleJa, aliases)

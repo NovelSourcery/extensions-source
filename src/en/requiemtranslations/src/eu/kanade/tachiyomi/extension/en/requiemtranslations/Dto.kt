@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.requiemtranslations
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.stripChapterNumberPrefix
 import keiyoushi.utils.tryParseZonedDateTime
@@ -57,7 +57,7 @@ class SeriesDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@SeriesDto.title
-        thumbnail_url = thumbnail?.takeIf { it.isNotBlank() }?.let { "$COVER_URL/$id/$it" }
+        thumbnailUrl = thumbnail?.takeIf { it.isNotBlank() }?.let { "$COVER_URL/$id/$it" }
     }
 
     fun toSMangaDetails(chapterCount: Int) = toSManga().apply {
@@ -69,10 +69,10 @@ class SeriesDto(
             .joinToString()
             .ifEmpty { null }
         status = when (this@SeriesDto.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         val alternatives = altTitles?.lines()?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
         setAltTitles(alternatives)
@@ -107,8 +107,8 @@ class ChapterDto(
 
     fun toSChapter() = SChapter.create().apply {
         url = slug!!
-        chapter_number = number
-        val label = chapterNumber?.takeIf { it.isNotBlank() }
+        chapterNumber = number
+        val label = this@ChapterDto.chapterNumber?.takeIf { it.isNotBlank() }
         val title = chapterTitle?.trim()
             ?.replace(leadingNumberRegex, "")
             ?.stripChapterNumberPrefix()
@@ -118,7 +118,7 @@ class ChapterDto(
             title == null -> "Ch. $label"
             else -> "Ch. $label: $title"
         }
-        date_upload = dateFormat.tryParseZonedDateTime(publishedAt)
+        dateUpload = dateFormat.tryParseZonedDateTime(publishedAt)
     }
 }
 

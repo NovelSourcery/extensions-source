@@ -8,7 +8,6 @@ keiyoushi {
     name = "Qimao"
     versionCode = 3
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://www.qimao.com"

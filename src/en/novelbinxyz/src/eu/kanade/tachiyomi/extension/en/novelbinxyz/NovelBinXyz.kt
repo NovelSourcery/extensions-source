@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.en.novelbinxyz
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
@@ -27,18 +27,18 @@ abstract class NovelBinXyz :
     // The site's JSON lives on BunnyCDN, which answers 403 without the site's Origin.
     private val apiHeaders: Headers by lazy { headers.newBuilder().set("Origin", baseUrl).build() }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val novels = api("lists/web_popular.json").parseAs<List<ListNovelDto>>()
         return MangasPage(novels.map { it.toSManga() }, false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = listPage("latest_$page")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = listPage("latest_$page")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isBlank()) {
             filters.firstInstanceOrNull<GenreFilter>()?.value?.let { return listPage("genre_${it}_$page") }
             filters.firstInstanceOrNull<StatusFilter>()?.value?.let { return listPage("status_${it}_$page") }
-            return getPopularManga(page)
+            return getPopularMangaList(page)
         }
         // The site searches one index file client side, so do the same.
         val term = query.trim().lowercase()
@@ -66,7 +66,7 @@ abstract class NovelBinXyz :
         return fetchNovel(slug).toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,

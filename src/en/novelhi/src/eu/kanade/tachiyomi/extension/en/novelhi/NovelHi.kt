@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.novelhi
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.jsonInstance
 import keiyoushi.utils.stripChapterNumberPrefix
 import kotlinx.serialization.Serializable
@@ -67,7 +67,7 @@ abstract class NovelHi :
         if (!genre.isNullOrBlank()) url.addQueryParameter("bookGenres[]", genre)
         if (!status.isNullOrBlank()) url.addQueryParameter("bookStatus", status)
         if (!period.isNullOrBlank()) url.addQueryParameter("updatePeriod", period)
-        return GET(url.build(), headers)
+        return Request.Builder().url(url.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun parseList(response: okhttp3.Response): MangasPage {
@@ -76,22 +76,22 @@ abstract class NovelHi :
             SManga.create().apply {
                 title = item.bookName
                 url = item.simpleName
-                thumbnail_url = item.picUrl.takeIf { it.isNotBlank() }
+                thumbnailUrl = item.picUrl.takeIf { it.isNotBlank() }
                 author = item.authorName
                 genre = item.genres.joinToString { it.genreName }
                 description = Jsoup.parse(item.bookDesc.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")).text()
-                status = if (item.bookStatus == "1") SManga.COMPLETED else SManga.ONGOING
+                status = if (item.bookStatus == "1") SManga.Status.COMPLETED else SManga.Status.ONGOING
             }
         }
         return MangasPage(novels, novels.isNotEmpty())
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = listRequest(page, null, null, null, null)
         return parseList(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genre = filters.filterIsInstance<GenreFilter>().firstOrNull()?.selected()
@@ -101,9 +101,9 @@ abstract class NovelHi :
         return parseList(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -123,7 +123,7 @@ abstract class NovelHi :
     private fun parseMangaDetails(doc: org.jsoup.nodes.Document): SManga = SManga.create().apply {
         title = doc.selectFirst("b.layui-icon")?.text().orEmpty()
             .ifBlank { doc.selectFirst(".tit h1")?.text().orEmpty() }
-        thumbnail_url = doc.selectFirst(".cover, .decorate-img")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst(".cover, .decorate-img")?.attr("abs:src")
         author = doc.selectFirst("a[href*=author], .author a")?.text()
         description = doc.selectFirst(".desc, .book-desc, #bookIntro")?.text()
     }
@@ -166,9 +166,9 @@ abstract class NovelHi :
             SChapter.create().apply {
                 name = ch.indexName.stripChapterNumberPrefix()
                 this.url = "/$novelPath/$num"
-                chapter_number = num.toFloatOrNull() ?: -1f
+                chapterNumber = num.toFloatOrNull() ?: -1f
             }
-        }.sortedByDescending { it.chapter_number }
+        }.sortedByDescending { it.chapterNumber }
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)

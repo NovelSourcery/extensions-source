@@ -4,15 +4,15 @@ import android.util.Log
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -183,7 +183,7 @@ abstract class GalaxyNovels :
         .build()
         .toString()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val result = fetchDocument(buildPopularMangaUrl(page))?.let(::parseNovelList)
             ?: MangasPage(emptyList(), false)
         if (result.mangas.isNotEmpty()) return result
@@ -217,7 +217,7 @@ abstract class GalaxyNovels :
         .build()
         .toString()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchDocument(buildLatestUpdatesUrl(page))?.let(::parseNovelList)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchDocument(buildLatestUpdatesUrl(page))?.let(::parseNovelList)
         ?: MangasPage(emptyList(), false)
 
     private fun parseNovelList(doc: Document): MangasPage {
@@ -234,7 +234,7 @@ abstract class GalaxyNovels :
                 this.title = title
                 url = link.attr("href").removePrefix(baseUrl)
                 val img = card.selectFirst("img.wor-cover-img, img")
-                thumbnail_url = img?.attr("data-src")?.toAbsoluteUrl()
+                thumbnailUrl = img?.attr("data-src")?.toAbsoluteUrl()
                     ?: img?.attr("src")?.toAbsoluteUrl()
             }
         }
@@ -304,7 +304,7 @@ abstract class GalaxyNovels :
                 SManga.create().apply {
                     this.title = title
                     url = relativeUrl
-                    thumbnail_url = imgElement?.attr("data-src")?.toAbsoluteUrl()
+                    thumbnailUrl = imgElement?.attr("data-src")?.toAbsoluteUrl()
                         ?: imgElement?.attr("src")?.toAbsoluteUrl()
                 }
             } else {
@@ -328,7 +328,7 @@ abstract class GalaxyNovels :
         title = doc.selectFirst("h1")?.text() ?: "No Title"
 
         val img = doc.selectFirst("img.wor-cover-img")
-        thumbnail_url = img?.attr("data-src")?.toAbsoluteUrl()
+        thumbnailUrl = img?.attr("data-src")?.toAbsoluteUrl()
             ?: img?.attr("src")?.toAbsoluteUrl()
 
         author = doc.selectFirst(".wor-single-hero__meta-text span")?.text()
@@ -338,10 +338,10 @@ abstract class GalaxyNovels :
 
         val statusText = doc.selectFirst(".wor-cover-status")?.text()?.lowercase()
         status = when {
-            statusText?.contains("مستمرة") == true -> SManga.ONGOING
-            statusText?.contains("مكتملة") == true -> SManga.COMPLETED
-            statusText?.contains("متوقفة") == true -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            statusText?.contains("مستمرة") == true -> SManga.Status.ONGOING
+            statusText?.contains("مكتملة") == true -> SManga.Status.COMPLETED
+            statusText?.contains("متوقفة") == true -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
 
         description = doc.selectFirst(".wor-single-summary__text")?.let { element ->
@@ -362,7 +362,7 @@ abstract class GalaxyNovels :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -441,10 +441,10 @@ abstract class GalaxyNovels :
             if (chapter.title.isNotEmpty()) {
                 name += " - ${chapter.title}"
             }
-            chapter_number = chapter.number.toFloatOrNull() ?: chapter.position.toFloat()
-            date_upload = parseDate(chapter.date_iso)
+            chapterNumber = chapter.number.toFloatOrNull() ?: chapter.position.toFloat()
+            dateUpload = parseDate(chapter.date_iso)
         }
-    }.sortedByDescending { it.chapter_number }
+    }.sortedByDescending { it.chapterNumber }
 
     private fun parseChaptersFromHtml(doc: org.jsoup.nodes.Document): List<SChapter> {
         return doc.select("article.wor-novel-chapter-item").mapNotNull { item ->
@@ -457,10 +457,10 @@ abstract class GalaxyNovels :
             SChapter.create().apply {
                 url = link.attr("href").removePrefix(baseUrl)
                 name = title.ifEmpty { "الفصل ${chapterNum.toInt()}" }
-                chapter_number = chapterNum
-                date_upload = parseDate(dateText)
+                chapterNumber = chapterNum
+                dateUpload = parseDate(dateText)
             }
-        }.sortedByDescending { it.chapter_number }
+        }.sortedByDescending { it.chapterNumber }
     }
 
     private fun parseDate(dateStr: String): Long {

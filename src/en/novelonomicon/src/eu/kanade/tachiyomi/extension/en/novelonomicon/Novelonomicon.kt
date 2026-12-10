@@ -7,16 +7,16 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.serialization.json.JsonElement
@@ -33,11 +33,11 @@ abstract class Novelonomicon :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
     override val supportsLatest = false
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     // The novels page lists the whole catalogue at once, with the data the site sorts and filters by.
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -56,7 +56,7 @@ abstract class Novelonomicon :
             SManga.create().apply {
                 url = novelSlug(card.attr("data-ag-hub-link")) ?: return@mapNotNull null
                 title = card.selectFirst(".ag-hub-card-title")!!.text()
-                thumbnail_url = card.select(".ag-hub-card-media img").imageUrl()
+                thumbnailUrl = card.select(".ag-hub-card-media img").imageUrl()
             }
         }
         return MangasPage(mangas, false)
@@ -74,7 +74,7 @@ abstract class Novelonomicon :
         return parseDetails(fetchNovelPage(slug), slug)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -92,8 +92,8 @@ abstract class Novelonomicon :
                     setUrlWithoutDomain(card.absUrl("href"))
                     val label = card.selectFirst(".ag-novel-chapter-card-num")?.text()?.ifEmpty { null } ?: card.attr("title")
                     name = if (isLocked) "🔒 $label" else label
-                    card.attr("data-number").toFloatOrNull()?.let { chapter_number = it }
-                    date_upload = (card.selectFirst("[data-ag-timestamp]")?.attr("data-ag-timestamp")?.toLongOrNull() ?: 0L) * 1000
+                    card.attr("data-number").toFloatOrNull()?.let { chapterNumber = it }
+                    dateUpload = (card.selectFirst("[data-ag-timestamp]")?.attr("data-ag-timestamp")?.toLongOrNull() ?: 0L) * 1000
                 }
             }
             .distinctBy { it.url }
@@ -105,7 +105,7 @@ abstract class Novelonomicon :
     private fun parseDetails(document: Document, slug: String) = SManga.create().apply {
         url = slug
         title = document.selectFirst(".ag-novel-home-title")!!.text()
-        thumbnail_url = document.select(".ag-novel-home-cover img").imageUrl()
+        thumbnailUrl = document.select(".ag-novel-home-cover img").imageUrl()
         genre = document.select(".ag-novel-home-info .ag-novel-home-tag").map { it.text() }.filter(String::isNotEmpty).joinToString()
         description = document.select(".ag-novel-home-synopsis-body > p").map { it.text() }.filter(String::isNotEmpty)
             .joinToString("\n\n").ifEmpty { null }
@@ -114,11 +114,11 @@ abstract class Novelonomicon :
             when (row.selectFirst("dt")?.text()?.lowercase()) {
                 "author" -> author = value
                 "status" -> status = when (value.lowercase()) {
-                    "ongoing" -> SManga.ONGOING
-                    "completed" -> SManga.COMPLETED
-                    "hiatus" -> SManga.ON_HIATUS
-                    "dropped" -> SManga.CANCELLED
-                    else -> SManga.UNKNOWN
+                    "ongoing" -> SManga.Status.ONGOING
+                    "completed" -> SManga.Status.COMPLETED
+                    "hiatus" -> SManga.Status.ON_HIATUS
+                    "dropped" -> SManga.Status.CANCELLED
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         }

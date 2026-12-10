@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.novelbinxyz
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -20,7 +20,7 @@ class ListNovelDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@ListNovelDto.title
-        thumbnail_url = cover
+        thumbnailUrl = cover
     }
 }
 
@@ -36,7 +36,7 @@ class SearchNovelDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@SearchNovelDto.title
-        thumbnail_url = cover
+        thumbnailUrl = cover
     }
 }
 
@@ -56,12 +56,12 @@ class NovelDto(
         title = this@NovelDto.title
         author = this@NovelDto.author
         description = this@NovelDto.description
-        thumbnail_url = cover
+        thumbnailUrl = cover
         genre = genres.joinToString()
         status = when (this@NovelDto.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 }

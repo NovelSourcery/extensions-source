@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.xnovel
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.setAltTitles
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -25,7 +25,7 @@ class NovelNode(private val id: String, private val data: Novel? = null) {
     fun toSManga(baseUrl: String) = SManga.create().apply {
         url = id
         title = novel.title
-        thumbnail_url = novel.cover?.let { baseUrl + it }
+        thumbnailUrl = novel.cover?.let { baseUrl + it }
     }
 
     fun toDetailedSManga(baseUrl: String) = toSManga(baseUrl).apply { novel.fillDetails(this) }
@@ -54,11 +54,11 @@ class Novel(
             tags?.forEach { add(it.toTitleCase()) }
         }.distinct().joinToString().ifEmpty { null }
         status = when (this@Novel.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled", "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled", "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         val alternatives = altNames.orEmpty().filter { it.isNotBlank() }
@@ -89,8 +89,8 @@ class ChapterNode(private val data: Chapter) {
     fun toSChapter(novelId: String) = SChapter.create().apply {
         url = "$novelId/${data.id}"
         name = data.title
-        chapter_number = data.index
-        date_upload = data.created ?: 0L
+        chapterNumber = data.index
+        dateUpload = data.created ?: 0L
     }
 }
 

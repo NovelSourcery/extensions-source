@@ -1,17 +1,17 @@
 package eu.kanade.tachiyomi.novelextension.en.novellive
 
 import eu.kanade.tachiyomi.multisrc.readnovelfull.ReadNovelFull
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.lib.chapterutils.paginatedChapterList
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.stripChapterNumberPrefix
 import kotlinx.serialization.json.JsonElement
@@ -31,9 +31,9 @@ abstract class NovelLive : ReadNovelFull() {
 
     override val mangaPathTemplate = SlugPath("/book/")
 
-    override fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/list/most-popular-novels/$page", headers)
+    override fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/list/most-popular-novels/$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/list/latest-novels/$page", headers)
+    override fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/list/latest-novels/$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     // The theme selector also matches the disabled li.next on the last page.
     override fun popularMangaNextPageSelector() = "li.next:not(.disabled)"
@@ -45,14 +45,14 @@ abstract class NovelLive : ReadNovelFull() {
         val link = element.selectFirst(".txt h3.tit > a, h3.tit > a") ?: return@apply
         setSlugUrl(link.attr("abs:href"))
         title = link.attr("title").ifBlank { link.text() }
-        thumbnail_url = element.selectFirst(".pic img")?.let {
+        thumbnailUrl = element.selectFirst(".pic img")?.let {
             it.attr("abs:data-src").ifEmpty { it.attr("abs:src") }.ifEmpty { it.attr("src") }
         }
     }
 
     override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         val url = "$baseUrl/search".toHttpUrl().newBuilder().addQueryParameter("keyword", query).build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList()
@@ -60,7 +60,7 @@ abstract class NovelLive : ReadNovelFull() {
     override fun mangaDetailsParse(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst(".m-desc h1.tit, h1.tit")?.text()
             ?: document.selectFirst("meta[property=og:novel:novel_name]")?.attr("content").orEmpty()
-        thumbnail_url = document.selectFirst(".m-imgtxt .pic img, .pic img")?.let {
+        thumbnailUrl = document.selectFirst(".m-imgtxt .pic img, .pic img")?.let {
             it.attr("abs:data-src").ifEmpty { it.attr("abs:src") }.ifEmpty { it.attr("src") }
         }
         author = document.select(".m-imgtxt a[href*=/author/]").joinToString { it.text() }
@@ -75,10 +75,10 @@ abstract class NovelLive : ReadNovelFull() {
             document.selectFirst(".m-imgtxt .item:has(.glyphicon-time) .s1, meta[property=og:novel:status]")
                 ?.let { it.text().ifBlank { it.attr("content") } }?.trim()?.lowercase()
         ) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         description = document.selectFirst(".m-desc .txt .inner, .m-desc .inner")?.let { el ->
             el.select("script, style").remove()
@@ -87,7 +87,7 @@ abstract class NovelLive : ReadNovelFull() {
             ?: document.selectFirst("meta[property=og:description], meta[name=description]")?.attr("content")?.trim()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -135,7 +135,7 @@ abstract class NovelLive : ReadNovelFull() {
                 Pair(chapters, page < totalPages)
             },
         )
-        ascending.forEachIndexed { i, ch -> ch.chapter_number = (i + 1).toFloat() }
+        ascending.forEachIndexed { i, ch -> ch.chapterNumber = (i + 1).toFloat() }
         return ascending.reversed()
     }
 }

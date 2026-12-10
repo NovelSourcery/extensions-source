@@ -8,7 +8,6 @@ keiyoushi {
     name = "LunarX Novels"
     versionCode = 3
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     listOf("all", "en", "id", "tl").forEach { language ->
         source {

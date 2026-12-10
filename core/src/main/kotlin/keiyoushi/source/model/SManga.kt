@@ -18,8 +18,11 @@ class SManga(
     var updateStrategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
     var memo: JsonObject = JsonObject(emptyMap()),
     var initialized: Boolean = false,
-    var altTitles: List<String> = emptyList(),
 ) {
+
+    // Tsundoku-only fields, set through keiyoushi.utils helpers. Kept out of the public members so they never
+    // shadow a DTO property of the same name inside SManga(...).apply { }.
+    internal val tsundokuExtras = mutableMapOf<String, Any?>()
 
     /** Stores [url] without its scheme and domain, so it survives a domain change. */
     fun setUrlWithoutDomain(url: String) {

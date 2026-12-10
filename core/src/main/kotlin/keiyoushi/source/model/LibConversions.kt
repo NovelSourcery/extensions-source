@@ -22,7 +22,7 @@ internal fun SManga.toLib(): LibSManga = LibSManga.create().also {
     it.update_strategy = updateStrategy.toLib()
     it.memo = memo
     it.initialized = initialized
-    if (altTitles.isNotEmpty()) it.setAltTitles(altTitles)
+    (tsundokuExtras[ALT_TITLES] as? List<*>)?.filterIsInstance<String>()?.let { titles -> it.setAltTitles(titles) }
 }
 
 internal fun LibSManga.toCore(): SManga = SManga(
@@ -37,8 +37,7 @@ internal fun LibSManga.toCore(): SManga = SManga(
     updateStrategy = update_strategy.toCore(),
     memo = memo,
     initialized = initialized,
-    altTitles = getAltTitles(),
-)
+).also { it.tsundokuExtras[ALT_TITLES] = getAltTitles() }
 
 internal fun SChapter.toLib(): LibSChapter = LibSChapter.create().also {
     it.url = url
@@ -47,8 +46,8 @@ internal fun SChapter.toLib(): LibSChapter = LibSChapter.create().also {
     it.scanlator = scanlator
     it.date_upload = dateUpload
     it.memo = memo
-    number?.let { value -> it.setStringProperty("Number", value) }
-    volume?.let { value -> it.setStringProperty("Volume", value) }
+    (tsundokuExtras[NUMBER] as? String)?.let { value -> it.setStringProperty("Number", value) }
+    (tsundokuExtras[VOLUME] as? String)?.let { value -> it.setStringProperty("Volume", value) }
 }
 
 internal fun LibSChapter.toCore(): SChapter = SChapter(
@@ -58,9 +57,10 @@ internal fun LibSChapter.toCore(): SChapter = SChapter(
     scanlator = scanlator,
     dateUpload = date_upload,
     memo = memo,
-    number = getStringProperty("Number"),
-    volume = getStringProperty("Volume"),
-)
+).also {
+    it.tsundokuExtras[NUMBER] = getStringProperty("Number")
+    it.tsundokuExtras[VOLUME] = getStringProperty("Volume")
+}
 
 internal fun Page.toLib(): LibPage = LibPage(index, url, imageUrl, null)
 
@@ -100,3 +100,7 @@ private fun Int.toCoreStatus(): SManga.Status = when (this) {
     6 -> SManga.Status.ON_HIATUS
     else -> SManga.Status.UNKNOWN
 }
+
+internal const val ALT_TITLES = "altTitles"
+internal const val NUMBER = "number"
+internal const val VOLUME = "volume"

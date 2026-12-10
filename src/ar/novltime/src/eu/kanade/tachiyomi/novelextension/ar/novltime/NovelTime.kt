@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.ar.novltime
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -130,9 +130,9 @@ abstract class NovelTime :
 
     // ==================== Catalogue ====================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = fetchListing(page, SORT_POPULAR)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchListing(page, SORT_POPULAR)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchListing(page, SORT_LATEST)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchListing(page, SORT_LATEST)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         var sort = SORT_POPULAR
@@ -255,7 +255,7 @@ abstract class NovelTime :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -317,7 +317,7 @@ abstract class NovelTime :
         return chapters
             .distinctBy { it.id }
             .map { it.toSChapter(novelSlug) }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
     // ==================== Reader ====================

@@ -6,18 +6,18 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.lib.chapterutils.shouldReturnExisting
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.jsonInstance
@@ -59,9 +59,9 @@ abstract class Dragonholic :
 
     // ======================== Popular / Latest ========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseBrowseResponse(client.get(buildBrowseUrl(page, sort = "trending", order = "desc"), headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseBrowseResponse(client.get(buildBrowseUrl(page, sort = "trending", order = "desc"), headers, Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseBrowseResponse(client.get(buildBrowseUrl(page, sort = "updated", order = "desc"), headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseBrowseResponse(client.get(buildBrowseUrl(page, sort = "updated", order = "desc"), headers, Fetch.DOCUMENT))
 
     private fun buildBrowseUrl(page: Int, sort: String, order: String): HttpUrl {
         // WP-style path pagination ("/browse/page/N/"); page 1 has no "/page/1/" segment.
@@ -79,7 +79,7 @@ abstract class Dragonholic :
             SManga.create().apply {
                 setSlugUrl(mangaPath, a.attr("abs:href"))
                 this.title = title
-                thumbnail_url = a.selectFirst("img")?.attr("abs:src")
+                thumbnailUrl = a.selectFirst("img")?.attr("abs:src")
             }
         }
         val hasNextPage = doc.selectFirst("a.next.page-numbers") != null
@@ -229,7 +229,7 @@ abstract class Dragonholic :
 
     private fun buildMangaDetailsUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -251,7 +251,7 @@ abstract class Dragonholic :
         val altTitle = doc.selectFirst("p.text-muted-foreground.mb-4.text-sm")?.text()?.trim()
         if (!altTitle.isNullOrEmpty()) setAltTitles(listOf(altTitle))
 
-        thumbnail_url = doc.selectFirst("div[x-data=coverModal] img")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst("div[x-data=coverModal] img")?.attr("abs:src")
 
         author = doc.select("div.flex.flex-col")
             .firstOrNull { it.selectFirst("span")?.text()?.trim() == "By" }
@@ -262,11 +262,11 @@ abstract class Dragonholic :
 
         val statusText = doc.selectFirst("div.mb-3.flex.flex-wrap")?.text()?.trim().orEmpty()
         status = when {
-            statusText.contains("ongoing", true) -> SManga.ONGOING
-            statusText.contains("completed", true) -> SManga.COMPLETED
-            statusText.contains("hiatus", true) -> SManga.ON_HIATUS
-            statusText.contains("cancel", true) -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            statusText.contains("ongoing", true) -> SManga.Status.ONGOING
+            statusText.contains("completed", true) -> SManga.Status.COMPLETED
+            statusText.contains("hiatus", true) -> SManga.Status.ON_HIATUS
+            statusText.contains("cancel", true) -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         val synopsis = doc.selectFirst("div[x-ref=synopsis]")
@@ -300,8 +300,8 @@ abstract class Dragonholic :
             SChapter.create().apply {
                 name = (if (item.isPremium) "🔒 " else "") + item.name.trim()
                 url = "/series/$novelSlug/${item.slug}/"
-                chapter_number = item.chapterOrder?.toFloatOrNull() ?: 0f
-                date_upload = item.createdAt?.let(::parseDate) ?: 0L
+                chapterNumber = item.chapterOrder?.toFloatOrNull() ?: 0f
+                dateUpload = item.createdAt?.let(::parseDate) ?: 0L
             }
         }
     }

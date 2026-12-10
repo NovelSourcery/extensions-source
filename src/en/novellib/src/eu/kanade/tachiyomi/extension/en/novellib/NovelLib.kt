@@ -3,22 +3,22 @@ package eu.kanade.tachiyomi.novelextension.en.novellib
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.jsonInstance
 import kotlinx.serialization.encodeToString
@@ -52,14 +52,14 @@ abstract class NovelLib :
 
     protected open fun buildPopularMangaRequest(page: Int): Request = browseRequest(page, "", "popularity", "Descending", "", "")
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         return browseParse(client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT))
     }
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request = browseRequest(page, "", "newest", "Descending", "", "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         return browseParse(client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT))
     }
@@ -100,7 +100,7 @@ abstract class NovelLib :
         if (genre.isNotBlank()) url.addQueryParameter("genre", genre)
         if (page > 1) url.addQueryParameter("page", page.toString())
 
-        return GET(url.build(), headers)
+        return Request.Builder().url(url.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun browseParse(response: Response): MangasPage {
@@ -116,7 +116,7 @@ abstract class NovelLib :
                 title = element.selectFirst("a[title]")?.attr("title")?.takeIf { it.isNotBlank() }
                     ?: element.selectFirst("img[alt]")?.attr("alt")?.takeIf { it.isNotBlank() }
                     ?: link.text()
-                thumbnail_url = element.selectFirst("img")?.attr("abs:src")
+                thumbnailUrl = element.selectFirst("img")?.attr("abs:src")
             }
         }
 
@@ -132,9 +132,9 @@ abstract class NovelLib :
 
     // ======================== Details + Chapters ========================
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -155,7 +155,7 @@ abstract class NovelLib :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1")?.text().orEmpty()
-        thumbnail_url = doc.selectFirst("img[alt$=Cover]")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst("img[alt$=Cover]")?.attr("abs:src")
         author = doc.selectFirst("a[href^=/author/]")?.text()
         genre = doc.select("div.flex-1 a[href^=/genre/]").joinToString { it.text() }
 
@@ -163,9 +163,9 @@ abstract class NovelLib :
             ?: doc.selectFirst("span:matchesOwn(^(?i)(Ongoing|Completed)\$)")?.text()
             ?: ""
         status = when {
-            statusText.contains("ongoing", ignoreCase = true) -> SManga.ONGOING
-            statusText.contains("completed", ignoreCase = true) -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            statusText.contains("ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+            statusText.contains("completed", ignoreCase = true) -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
 
         val synopsis = doc.selectFirst("p[class*=line-clamp]")
@@ -214,7 +214,7 @@ abstract class NovelLib :
             SChapter.create().apply {
                 url = element.attr("href")
                 name = if (locked) "🔒 $chapterName" else chapterName
-                chapter_number = chapterNumberRegex.find(chapterName)
+                chapterNumber = chapterNumberRegex.find(chapterName)
                     ?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
             }
         }.reversed()

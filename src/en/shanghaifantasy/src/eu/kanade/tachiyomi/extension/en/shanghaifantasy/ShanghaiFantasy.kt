@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.shanghaifantasy
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -39,12 +39,9 @@ abstract class ShanghaiFantasy :
 
     // region Popular (listing)
 
-    protected open fun buildPopularMangaRequest(page: Int): Request = GET(
-        "$baseUrl/wp-json/fiction/v1/novels/?novelstatus=&term=&page=$page&orderby=&order=",
-        headers,
-    )
+    protected open fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/wp-json/fiction/v1/novels/?novelstatus=&term=&page=$page&orderby=&order=").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val response = client.get(request.url, request.headers, Fetch.XHR)
         return parseMangaListResponse(response)
@@ -61,7 +58,7 @@ abstract class ShanghaiFantasy :
             SManga.create().apply {
                 title = novel.title
                 url = mangaPath.slug(novel.permalink.removePrefix(baseUrl))
-                thumbnail_url = novel.novelImage.asImageUrlOrEmpty()
+                thumbnailUrl = novel.novelImage.asImageUrlOrEmpty()
             }
         }
         return MangasPage(mangas, mangas.isNotEmpty())
@@ -83,10 +80,7 @@ abstract class ShanghaiFantasy :
             }
         }
 
-        return GET(
-            "$baseUrl/wp-json/fiction/v1/novels/?novelstatus=$statusParam&term=$genreParam&page=$page&orderby=&order=&query=$query",
-            headers,
-        )
+        return Request.Builder().url("$baseUrl/wp-json/fiction/v1/novels/?novelstatus=$statusParam&term=$genreParam&page=$page&orderby=&order=&query=$query").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -95,15 +89,15 @@ abstract class ShanghaiFantasy :
         return parseMangaListResponse(response)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     // endregion
 
     // region Details + Chapters
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -127,12 +121,12 @@ abstract class ShanghaiFantasy :
         return SManga.create().apply {
             title = doc.selectFirst("p.mb-3")?.text() ?: ""
             description = rawDesc
-            thumbnail_url = doc.selectFirst("div.mt-10 img")?.attr("data-cfsrc")
+            thumbnailUrl = doc.selectFirst("div.mt-10 img")?.attr("data-cfsrc")
             status = when (doc.selectFirst(".ml-5 a p")?.text()) {
-                "Ongoing" -> SManga.ONGOING
-                "Completed" -> SManga.COMPLETED
-                "Hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "Ongoing" -> SManga.Status.ONGOING
+                "Completed" -> SManga.Status.COMPLETED
+                "Hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
             author = doc.selectFirst("p.text-sm:nth-child(3)")?.text()
             genre = doc.select("div.mb-3:nth-child(4) span").joinToString { it.text() }
@@ -157,7 +151,7 @@ abstract class ShanghaiFantasy :
             SChapter.create().apply {
                 name = ch.title
                 url = ch.permalink.removePrefix(baseUrl)
-                chapter_number = (index + 1).toFloat()
+                chapterNumber = (index + 1).toFloat()
             }
         }.reversed()
     }

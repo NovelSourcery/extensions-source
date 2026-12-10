@@ -6,17 +6,17 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.setAltTitles
 import kotlinx.serialization.json.JsonElement
@@ -72,16 +72,16 @@ abstract class WuxiaDreams :
                 title = el.selectFirst("h3")?.text()
                     ?: img?.attr("alt").orEmpty()
                 url = mangaPathTemplate.slug(href)
-                thumbnail_url = img?.attr("abs:src")
+                thumbnailUrl = img?.attr("abs:src")
                 status = parseStatus(el.selectFirst("span")?.text())
             }
         }
         return MangasPage(mangas, hasNextPage(doc))
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaListResponse(client.get(listUrl(page, "score", ""), headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaListResponse(client.get(listUrl(page, "score", ""), headers, Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaListResponse(client.get(listUrl(page, "update", ""), headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaListResponse(client.get(listUrl(page, "update", ""), headers, Fetch.DOCUMENT))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val sort = filters.filterIsInstance<SortFilter>().firstOrNull()?.toUriPart() ?: "score"
@@ -104,7 +104,7 @@ abstract class WuxiaDreams :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1")?.text().orEmpty()
-        thumbnail_url = doc.selectFirst("img[src*=/covers/]")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst("img[src*=/covers/]")?.attr("abs:src")
         author = doc.selectFirst("a[href^=/author/]")?.text()
         genre = doc.select("a[href^=/genre/], a[href^=/tag/]")
             .map { it.text() }
@@ -133,7 +133,7 @@ abstract class WuxiaDreams :
         .select("span:matchesOwn(^$label$)").firstOrNull()
         ?.nextElementSibling()?.text()?.takeIf { it.isNotEmpty() }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -157,7 +157,7 @@ abstract class WuxiaDreams :
                     SChapter.create().apply {
                         name = "Chapter $n"
                         url = "$resolvedMangaUrl/chapter-$n"
-                        chapter_number = n.toFloat()
+                        chapterNumber = n.toFloat()
                     }
                 }
             }
@@ -178,7 +178,7 @@ abstract class WuxiaDreams :
             name = el.selectFirst("span.line-clamp-1")?.text()
                 ?: el.text()
             url = el.attr("href")
-            date_upload = el.select("span").firstOrNull { it.text().contains(",") }
+            dateUpload = el.select("span").firstOrNull { it.text().contains(",") }
                 ?.let {
                     runCatching {
                         LocalDate.parse(it.text(), dateFormat)
@@ -187,7 +187,7 @@ abstract class WuxiaDreams :
                             .toEpochMilli()
                     }.getOrDefault(0L)
                 } ?: 0L
-            chapter_number = Regex("""chapter-(\d+)""").find(url)
+            chapterNumber = Regex("""chapter-(\d+)""").find(url)
                 ?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
         }
     }
@@ -205,11 +205,11 @@ abstract class WuxiaDreams :
     }
 
     private fun parseStatus(text: String?) = when (text?.lowercase()?.trim()) {
-        "completed" -> SManga.COMPLETED
-        "ongoing" -> SManga.ONGOING
-        "hiatus" -> SManga.ON_HIATUS
-        "dropped" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+        "completed" -> SManga.Status.COMPLETED
+        "ongoing" -> SManga.Status.ONGOING
+        "hiatus" -> SManga.Status.ON_HIATUS
+        "dropped" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(SortFilter())

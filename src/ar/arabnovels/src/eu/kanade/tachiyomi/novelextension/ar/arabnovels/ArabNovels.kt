@@ -3,17 +3,17 @@ package eu.kanade.tachiyomi.novelextension.ar.arabnovels
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.serialization.Serializable
@@ -43,9 +43,9 @@ abstract class ArabNovels :
     // The site requires an Arabic Accept-Language header, otherwise responses may be blocked.
     override fun Headers.Builder.configureHeaders(): Headers.Builder = this.set("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseListResponse(client.get(browseUrl(page, "popular", null), Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseListResponse(client.get(browseUrl(page, "popular", null), Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseListResponse(client.get(browseUrl(page, "updated", null), Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseListResponse(client.get(browseUrl(page, "updated", null), Fetch.DOCUMENT))
 
     override suspend fun getSearchMangaList(
         page: Int,
@@ -75,7 +75,7 @@ abstract class ArabNovels :
         return fetchNovelDetails(slug)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -99,7 +99,7 @@ abstract class ArabNovels :
         return SManga.create().apply {
             this.url = slug
             this.title = title
-            thumbnail_url =
+            thumbnailUrl =
                 doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
             author =
                 doc.selectFirst("a[href^='/u/']")?.text().orEmpty()
@@ -120,8 +120,8 @@ abstract class ArabNovels :
                 // The site may use fractional chapter numbers (e.g. 1420.5 for side chapters),
                 // so keep the raw literal for the URL and the numeric value for sorting.
                 url = "$slug/${chapter.number.content}"
-                chapter_number = chapter.number.doubleOrNull?.toFloat() ?: 0f
-                date_upload = chapter.publishedAt.let { Instant.parseOrNull(it) }?.toEpochMilliseconds() ?: 0L
+                chapterNumber = chapter.number.doubleOrNull?.toFloat() ?: 0f
+                dateUpload = chapter.publishedAt.let { Instant.parseOrNull(it) }?.toEpochMilliseconds() ?: 0L
             }
         }
     }
@@ -162,7 +162,7 @@ abstract class ArabNovels :
             SManga.create().apply {
                 this.url = slug
                 this.title = cardTitle
-                this.thumbnail_url = cover
+                this.thumbnailUrl = cover
                 this.author = cardAuthor
                 this.status = cardStatus
             }
@@ -188,9 +188,9 @@ abstract class ArabNovels :
     }
 
     private fun parseStatus(status: String?) = when (status?.lowercase()) {
-        "مستمرة" -> SManga.ONGOING
-        "مكتملة" -> SManga.COMPLETED
-        else -> SManga.UNKNOWN
+        "مستمرة" -> SManga.Status.ONGOING
+        "مكتملة" -> SManga.Status.COMPLETED
+        else -> SManga.Status.UNKNOWN
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(

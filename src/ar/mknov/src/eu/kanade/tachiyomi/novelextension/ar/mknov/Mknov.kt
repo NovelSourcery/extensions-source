@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.ar.mknov
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -43,9 +43,9 @@ abstract class Mknov :
 
     private fun worksUrl(): String = "$baseUrl/api/works?limit=5000"
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseWorks(client.get(worksUrl(), headers, Fetch.XHR).body.string(), "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseWorks(client.get(worksUrl(), headers, Fetch.XHR).body.string(), "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseWorks(client.get(worksUrl(), headers, Fetch.XHR).body.string(), "")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseWorks(client.get(worksUrl(), headers, Fetch.XHR).body.string(), "")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseWorks(client.get(worksUrl(), headers, Fetch.XHR).body.string(), query)
 
@@ -85,11 +85,11 @@ abstract class Mknov :
             title = titleAr.ifEmpty { title }
             url = "/novel/$id"
             this.author = authorText?.ifEmpty { null }
-            thumbnail_url = img.toAbsoluteUrl()
+            thumbnailUrl = img.toAbsoluteUrl()
             status = when (statusText) {
-                "مكتملة" -> SManga.COMPLETED
-                "متوقفة" -> SManga.ON_HIATUS
-                else -> SManga.ONGOING
+                "مكتملة" -> SManga.Status.COMPLETED
+                "متوقفة" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.ONGOING
             }
             description = descText
             genre = genresText
@@ -100,7 +100,7 @@ abstract class Mknov :
 
     override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -133,7 +133,7 @@ abstract class Mknov :
         // Fallback: simplest parse from the page.
         return SManga.create().apply {
             title = doc.selectFirst("h1")?.text()?.trim() ?: "Unknown"
-            thumbnail_url = doc.selectFirst("meta[property=og:image]")?.attr("content")
+            thumbnailUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")
         }
     }
 
@@ -233,12 +233,12 @@ abstract class Mknov :
                             append(": ${ch.chapterTitle}")
                         }
                     }
-                    chapter_number = ch.chapterNumber
+                    chapterNumber = ch.chapterNumber
                 }
             }
         }
 
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     // ======================== Chapter content ========================

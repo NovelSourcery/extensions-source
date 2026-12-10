@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.nobadnovel
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -32,9 +32,9 @@ abstract class NoBadNovel :
         return p
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, sort = "createdAt")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(page, sort = "createdAt")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = browse(page, sort = "updatedAt")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = browse(page, sort = "updatedAt")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val status = filters.filterIsInstance<StatusFilter>().firstOrNull()?.toUriPart().orEmpty()
@@ -57,7 +57,7 @@ abstract class NoBadNovel :
             SManga.create().apply {
                 this.title = title
                 this.url = mangaSlug(link.attr("abs:href").toHttpUrl().encodedPath)
-                thumbnail_url = link.parent()?.parent()?.selectFirst("img")?.attr("abs:src")
+                thumbnailUrl = link.parent()?.parent()?.selectFirst("img")?.attr("abs:src")
             }
         }
         val hasNextPage = doc.select("a[href*=/series/page/]").any { it.text().toIntOrNull() == page + 1 }
@@ -66,7 +66,7 @@ abstract class NoBadNovel :
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/series/${mangaSlug(manga.url)}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -91,13 +91,13 @@ abstract class NoBadNovel :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1")?.text() ?: throw Exception("Novel not found")
-        thumbnail_url = doc.selectFirst("main img")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst("main img")?.attr("abs:src")
         author = doc.selectFirst("span:containsOwn(Author:)")?.nextElementSibling()?.text()
         description = doc.selectFirst("#intro .content")?.let { formatDescription(it.html()) }
         status = when (doc.selectFirst(".badge")?.text()) {
-            "Completed" -> SManga.COMPLETED
-            "Ongoing" -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            "Completed" -> SManga.Status.COMPLETED
+            "Ongoing" -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 

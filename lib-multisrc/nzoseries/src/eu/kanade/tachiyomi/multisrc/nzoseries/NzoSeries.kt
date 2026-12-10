@@ -5,16 +5,16 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -45,9 +45,9 @@ abstract class NzoSeries :
     @Volatile
     private var browseNonce: String? = null
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, listOf("search" to "", "orderBy" to "recent"))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(page, listOf("search" to "", "orderBy" to "recent"))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = browse(page, listOf("search" to "", "orderBy" to "latest"))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = browse(page, listOf("search" to "", "orderBy" to "latest"))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val params = mutableListOf("search" to query.trim())
@@ -76,7 +76,7 @@ abstract class NzoSeries :
             SManga.create().apply {
                 url = mangaUrlFromPermalink(post.permalink)
                 title = Parser.unescapeEntities(post.title, false)
-                thumbnail_url = post.thumbnail?.let { if (it.startsWith("/")) baseUrl + it else it }
+                thumbnailUrl = post.thumbnail?.let { if (it.startsWith("/")) baseUrl + it else it }
             }
         }
         return MangasPage(mangas, page < data.pages)
@@ -117,7 +117,7 @@ abstract class NzoSeries :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -133,17 +133,17 @@ abstract class NzoSeries :
     private fun parseMangaDetails(document: Document, chapters: List<RawChapter>): SManga = SManga.create().apply {
         val heading = document.selectFirst("h1")!!
         title = heading.text()
-        thumbnail_url = document.selectFirst("img[x-ref=art]")?.absUrl("src")
+        thumbnailUrl = document.selectFirst("img[x-ref=art]")?.absUrl("src")
         // ReadHive renders the author as a plain span, StorySeedling as "Written by <a>".
         author = heading.nextElementSibling()?.let { it.selectFirst("a") ?: it }?.text()?.takeIf { it.isNotEmpty() }
 
         val statusText = heading.parent()?.selectFirst("span.text-sm")?.text()
         status = when (statusText?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled", "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled", "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         val genres = document.select("a[href^=/genre/], a[href*=includeGenres]").eachText()
@@ -208,8 +208,8 @@ abstract class NzoSeries :
         fun toSChapter() = SChapter.create().apply {
             url = this@RawChapter.url
             name = if (locked) "🔒 ${this@RawChapter.name}" else this@RawChapter.name
-            chapter_number = number
-            date_upload = date
+            chapterNumber = number
+            dateUpload = date
         }
     }
 

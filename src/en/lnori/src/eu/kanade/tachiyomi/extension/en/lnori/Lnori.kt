@@ -7,17 +7,17 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
 import kotlinx.serialization.Serializable
@@ -369,7 +369,7 @@ abstract class Lnori :
         }
         url = mangaPathTemplate.slug(relativeUrl)
         title = novel.title
-        thumbnail_url = novel.coverUrl
+        thumbnailUrl = novel.coverUrl
         author = novel.author
         genre = novel.tags.joinToString()
         description = novel.description
@@ -377,7 +377,7 @@ abstract class Lnori :
 
     // ======================== Popular ========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val novels = loadAllNovels()
         val sorted = novels.sortedByDescending { it.rel }
         val mangas = sorted.map { novelDataToSManga(it) }
@@ -386,7 +386,7 @@ abstract class Lnori :
 
     // ======================== Latest ========================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val novels = loadAllNovels()
         val sorted = novels.sortedByDescending { it.date }
         val mangas = sorted.map { novelDataToSManga(it) }
@@ -473,7 +473,7 @@ abstract class Lnori :
 
     private fun buildMangaDetailsUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -524,7 +524,7 @@ abstract class Lnori :
             "figure img",
             "header img",
         )
-        thumbnail_url = coverSelectors.firstNotNullOfOrNull { selector ->
+        thumbnailUrl = coverSelectors.firstNotNullOfOrNull { selector ->
             document.select(selector).firstNotNullOfOrNull { it.imageUrl() }
         }?.let { resolveImageUrl(it) }
 
@@ -550,11 +550,11 @@ abstract class Lnori :
         val statusText = document.selectFirst(".status, [data-status], [class*=status]")
             ?.text()?.lowercase()
         status = when {
-            statusText == null -> SManga.UNKNOWN
-            statusText.contains("complet") -> SManga.COMPLETED
-            statusText.contains("ongoing") || statusText.contains("publishing") -> SManga.ONGOING
-            statusText.contains("hiatus") -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            statusText == null -> SManga.Status.UNKNOWN
+            statusText.contains("complet") -> SManga.Status.COMPLETED
+            statusText.contains("ongoing") || statusText.contains("publishing") -> SManga.Status.ONGOING
+            statusText.contains("hiatus") -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -740,7 +740,7 @@ abstract class Lnori :
                         } else {
                             titleText.ifEmpty { "Volume $volumeNum" }
                         }
-                        chapter_number = volumeNum.toFloat()
+                        chapterNumber = volumeNum.toFloat()
                     },
                 )
             }
@@ -763,7 +763,7 @@ abstract class Lnori :
                                 SChapter.create().apply {
                                     url = partUrl
                                     name = partName
-                                    chapter_number = (index + 1).toFloat()
+                                    chapterNumber = (index + 1).toFloat()
                                 },
                             )
                         } catch (_: Exception) {}
@@ -792,7 +792,7 @@ abstract class Lnori :
                             SChapter.create().apply {
                                 url = childPath
                                 name = title
-                                chapter_number = num
+                                chapterNumber = num
                             },
                         )
                     }

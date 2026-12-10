@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.reigokaitranslations
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import keiyoushi.utils.tryParseDate
 import kotlinx.serialization.SerialName
@@ -37,15 +37,15 @@ class PageDto(
         return SManga.create().apply {
             url = link.toHttpUrl().encodedPath
             this.title = pageTitle
-            thumbnail_url = document.selectFirst("img[src]")?.absUrl("src")?.replace(LEGACY_IMAGE_HOST, LEGACY_IMAGE_TARGET)
+            thumbnailUrl = document.selectFirst("img[src]")?.absUrl("src")?.replace(LEGACY_IMAGE_HOST, LEGACY_IMAGE_TARGET)
             status = STATUS_REGEX.find(document.text())?.groupValues?.get(1)?.lowercase().let {
                 when {
-                    it == null -> SManga.UNKNOWN
-                    it.startsWith("complete") -> SManga.COMPLETED
-                    it == "ongoing" -> SManga.ONGOING
-                    it == "hiatus" -> SManga.ON_HIATUS
-                    it == "dropped" -> SManga.CANCELLED
-                    else -> SManga.UNKNOWN
+                    it == null -> SManga.Status.UNKNOWN
+                    it.startsWith("complete") -> SManga.Status.COMPLETED
+                    it == "ongoing" -> SManga.Status.ONGOING
+                    it == "hiatus" -> SManga.Status.ON_HIATUS
+                    it == "dropped" -> SManga.Status.CANCELLED
+                    else -> SManga.Status.UNKNOWN
                 }
             }
             description = document.body().children()
@@ -70,7 +70,7 @@ class PageDto(
                 SChapter.create().apply {
                     url = path
                     this.name = name
-                    date_upload = PATH_DATE_FORMAT.tryParseDate(path.postDate(), ZoneOffset.UTC)
+                    dateUpload = PATH_DATE_FORMAT.tryParseDate(path.postDate(), ZoneOffset.UTC)
                 }
             }
     }
@@ -91,7 +91,7 @@ class PostDto(
     fun toSChapter() = SChapter.create().apply {
         url = link.toHttpUrl().encodedPath
         name = Jsoup.parse(title.rendered).text().replaceFirst(SERIES_PREFIX_REGEX, "")
-        date_upload = Instant.tryParse("${dateGmt}Z")
+        dateUpload = Instant.tryParse("${dateGmt}Z")
     }
 }
 

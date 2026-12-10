@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.nyxtranslation
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -36,9 +36,9 @@ abstract class NyXTranslation :
     // The WordPress.com edge answers OkHttp's HTTP/2 requests with a 403 bot check.
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = protocols(listOf(Protocol.HTTP_1_1))
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     // Every series is linked from the site menu, grouped under its status page.
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -56,14 +56,14 @@ abstract class NyXTranslation :
         return MangasPage(mangas, false)
     }
 
-    private class NovelEntry(val slug: String, val title: String, val status: Int)
+    private class NovelEntry(val slug: String, val title: String, val status: SManga.Status)
 
     private suspend fun novelList(): List<NovelEntry> = client.get(baseUrl, Fetch.DOCUMENT).asJsoup().select("#top-menu a").mapNotNull { link ->
         val slug = slugOf(link.attr("href"))?.takeIf { it !in NON_NOVEL_SLUGS } ?: return@mapNotNull null
         val title = link.text().ifEmpty { return@mapNotNull null }
         val status = link.parents().filter { it.normalName() == "li" }
             .firstNotNullOfOrNull { li -> li.selectFirst("> a")?.attr("href")?.let(::slugOf)?.let(SECTIONS::get) }
-            ?: SManga.UNKNOWN
+            ?: SManga.Status.UNKNOWN
         NovelEntry(slug, title, status)
     }.distinctBy { it.slug }
 
@@ -90,7 +90,7 @@ abstract class NyXTranslation :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -105,8 +105,8 @@ abstract class NyXTranslation :
         val details = SManga.create().apply {
             url = manga.url
             title = entry?.title ?: document.selectFirst("h1.entry-title")!!.text()
-            thumbnail_url = content.selectFirst("img[src^=http]")?.attr("src")
-            status = entry?.status ?: SManga.UNKNOWN
+            thumbnailUrl = content.selectFirst("img[src^=http]")?.attr("src")
+            status = entry?.status ?: SManga.Status.UNKNOWN
         }
         val chapterList = mutableListOf<SChapter>()
         val seen = mutableSetOf<String>()
@@ -139,7 +139,7 @@ abstract class NyXTranslation :
                 chapterList += SChapter.create().apply {
                     url = path
                     name = parts.joinToString(" – ")
-                    date_upload = LocalDate.of(date.groupValues[1].toInt(), date.groupValues[2].toInt(), date.groupValues[3].toInt())
+                    dateUpload = LocalDate.of(date.groupValues[1].toInt(), date.groupValues[2].toInt(), date.groupValues[3].toInt())
                         .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
                 }
             }
@@ -194,17 +194,17 @@ abstract class NyXTranslation :
     override fun getFilterList(data: JsonElement?): FilterList = FilterList(SectionFilter())
 
     private class SectionFilter : Filter.Select<String>("Status", arrayOf("All", "Active", "Completed", "On Hold", "Dropped")) {
-        val value: Int?
-            get() = listOf(null, SManga.ONGOING, SManga.COMPLETED, SManga.ON_HIATUS, SManga.CANCELLED)[state]
+        val value: SManga.Status?
+            get() = listOf(null, SManga.Status.ONGOING, SManga.Status.COMPLETED, SManga.Status.ON_HIATUS, SManga.Status.CANCELLED)[state]
     }
 
     companion object {
         private val SITE_HOSTS = setOf("nyx-translation.com", "nyxtranslation.home.blog")
         private val SECTIONS = mapOf(
-            "active" to SManga.ONGOING,
-            "completed" to SManga.COMPLETED,
-            "on-hold" to SManga.ON_HIATUS,
-            "dropped" to SManga.CANCELLED,
+            "active" to SManga.Status.ONGOING,
+            "completed" to SManga.Status.COMPLETED,
+            "on-hold" to SManga.Status.ON_HIATUS,
+            "dropped" to SManga.Status.CANCELLED,
         )
         private val NON_NOVEL_SLUGS = setOf("novel-list", "jp-novel", "kr-novel", "patronage", "contact") + SECTIONS.keys
         private val WHITESPACE = Regex("""\s+""")

@@ -2,17 +2,17 @@ package eu.kanade.tachiyomi.extension.ar.linovels
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -35,7 +35,7 @@ abstract class Linovels :
     override fun Headers.Builder.configureHeaders(): Headers.Builder = this
         .set("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
 
         val document = client.get(baseUrl, Fetch.DOCUMENT).asJsoup()
@@ -43,7 +43,7 @@ abstract class Linovels :
     }
 
     /** The full series catalog is ordered by last update, newest first. */
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/search/label/Series" + if (page > 1) "/page/$page" else ""
         return parseListPage(url)
     }
@@ -75,7 +75,7 @@ abstract class Linovels :
         SManga.create().apply {
             setSlugUrl(mangaPath, href)
             this.title = title
-            thumbnail_url = card.coverUrl()
+            thumbnailUrl = card.coverUrl()
         }
     }
 
@@ -83,7 +83,7 @@ abstract class Linovels :
         img.absUrl("data-src").ifEmpty { img.absUrl("src") }.takeIf { it.startsWith("http") }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -101,14 +101,14 @@ abstract class Linovels :
     private fun parseDetails(document: Document, slug: String) = SManga.create().apply {
         url = slug
         title = document.selectFirst("h1.zm-nv-title")!!.text()
-        thumbnail_url = document.selectFirst(".zm-nv-cover")?.coverUrl()
+        thumbnailUrl = document.selectFirst(".zm-nv-cover")?.coverUrl()
         genre = document.select("a.zm-gchip").joinToString { it.text() }
         description = document.selectFirst("#zm-pane-story [itemprop=description]")?.formattedText()
         status = when {
-            document.selectFirst(".zm-meta .zm-chip.completed") != null -> SManga.COMPLETED
-            document.selectFirst(".zm-meta .zm-chip.ongoing") != null -> SManga.ONGOING
-            document.selectFirst(".zm-meta .zm-chip.hiatus") != null -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            document.selectFirst(".zm-meta .zm-chip.completed") != null -> SManga.Status.COMPLETED
+            document.selectFirst(".zm-meta .zm-chip.ongoing") != null -> SManga.Status.ONGOING
+            document.selectFirst(".zm-meta .zm-chip.hiatus") != null -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -120,8 +120,8 @@ abstract class Linovels :
         SChapter.create().apply {
             setUrlWithoutDomain(link.absUrl("href"))
             name = item.selectFirst("span.tt")?.text()?.ifEmpty { null } ?: "Chapter ${item.attr("data-no")}"
-            if (number != null) chapter_number = number
-            date_upload = item.attr("data-ts").toLongOrNull()?.times(1000) ?: 0L
+            if (number != null) chapterNumber = number
+            dateUpload = item.attr("data-ts").toLongOrNull()?.times(1000) ?: 0L
         }
     }
 

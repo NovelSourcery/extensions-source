@@ -4,19 +4,19 @@ import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.RateLimited
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.lib.chapterutils.checkCloudflare
 import keiyoushi.network.Fetch
 import keiyoushi.network.addCookie
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.Serializable
@@ -97,7 +97,7 @@ abstract class SyosetuBase(
     // site's own search listing sorted by order=new instead (see buildOrderedListUrl).
     // NOVEL18 has neither a ranking nor a search HTML page anymore (both 404 even with the
     // age cookie) - it's browsed through the public novel18api JSON API instead.
-    override suspend fun getPopularManga(page: Int): MangasPage = when {
+    override suspend fun getPopularMangaList(page: Int): MangasPage = when {
         siteType == SiteType.NOVEL18 -> fetchNovel18ApiList(page, order = "hyoka")
         siteType == SiteType.NOC || siteType == SiteType.MID || siteType == SiteType.MNLT ->
             fetchNovelList(buildRankingUrl(page, "daily", "", "total"))
@@ -105,7 +105,7 @@ abstract class SyosetuBase(
         else -> MangasPage(emptyList(), false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = when {
+    override suspend fun getLatestMangaList(page: Int): MangasPage = when {
         siteType == SiteType.NOVEL18 -> fetchNovel18ApiList(page, order = "new")
         siteType == SiteType.NOC || siteType == SiteType.MID || siteType == SiteType.MNLT ->
             fetchNovelList(buildOrderedListUrl(page, "new")).cappedAt(page)
@@ -269,7 +269,7 @@ abstract class SyosetuBase(
             SManga.create().apply {
                 this.title = title
                 url = mangaPath.slug(href.toHttpUrl().encodedPath)
-                thumbnail_url = coverUrl
+                thumbnailUrl = coverUrl
             }
         }
 
@@ -307,20 +307,20 @@ abstract class SyosetuBase(
             ?: doc.selectFirst(".p-novel__synopsis")?.formattedText() ?: ""
 
         val cover = doc.selectFirst(".p-novel__cover img, .novel_img img, .book-cover img")
-        thumbnail_url = cover?.attr("abs:data-src")?.takeIf { it.isNotBlank() }
+        thumbnailUrl = cover?.attr("abs:data-src")?.takeIf { it.isNotBlank() }
             ?: cover?.attr("abs:src")?.takeIf { it.isNotBlank() }
 
         val statusText = doc.selectFirst(".c-announce, .novel_status")?.text()?.trim() ?: ""
         status = when {
-            statusText.contains("完結") -> SManga.COMPLETED
-            statusText.contains("連載中") || statusText.contains("未完結") -> SManga.ONGOING
-            statusText.contains("更新されていません") -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            statusText.contains("完結") -> SManga.Status.COMPLETED
+            statusText.contains("連載中") || statusText.contains("未完結") -> SManga.Status.ONGOING
+            statusText.contains("更新されていません") -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 
     // ---------- fetchMangaUpdate ----------
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -345,8 +345,8 @@ abstract class SyosetuBase(
                 SChapter.create().apply {
                     name = title
                     url = mangaUrl
-                    date_upload = 0
-                    chapter_number = 1f
+                    dateUpload = 0
+                    chapterNumber = 1f
                 },
             )
         }
@@ -360,7 +360,7 @@ abstract class SyosetuBase(
             ?: 1
 
         val chapters = mutableListOf<SChapter>()
-        var chapterNumber = 1f
+        var number = 1f
         for (page in 1..pageCount) {
             val pageDoc = if (page == 1) {
                 doc
@@ -380,17 +380,17 @@ abstract class SyosetuBase(
                     SChapter.create().apply {
                         name = chapterName
                         url = chapterUrl
-                        date_upload = parseDate(dateText)
-                        chapter_number = chapterNumber
+                        dateUpload = parseDate(dateText)
+                        chapterNumber = number
                     },
                 )
-                chapterNumber++
+                number++
             }
         }
 
         // Pages are walked oldest-first (page 1 = chapters 1-100, ...), but the app expects
         // newest-first - reverse instead of sorting ascending.
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     private val dateRegex = Regex("""\d{4}/\d{2}/\d{2} \d{2}:\d{2}""")

@@ -5,16 +5,16 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.async
@@ -38,9 +38,9 @@ abstract class Qimao :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getClassifyList("click", page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getClassifyList("click", page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getClassifyList("update_time", page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getClassifyList("update_time", page)
 
     private suspend fun getClassifyList(order: String, page: Int): MangasPage {
         val url = "$baseUrl/api/classify/book-list".toHttpUrl().newBuilder().apply {
@@ -73,7 +73,7 @@ abstract class Qimao :
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/shuku/${manga.url.substringBefore('_')}/"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -173,7 +173,7 @@ abstract class Qimao :
             url = bookId.substringBefore('_')
             title = this@SearchItemDto.title
             author = this@SearchItemDto.author
-            thumbnail_url = imageLink
+            thumbnailUrl = imageLink
             description = intro
             genre = category2
         }
@@ -198,13 +198,13 @@ abstract class Qimao :
             url = bookId
             title = this@BookDetailDto.title
             author = this@BookDetailDto.author
-            thumbnail_url = imageLink
+            thumbnailUrl = imageLink
             description = intro
             genre = listOfNotNull(category1, category2).distinct().joinToString()
             status = when (isOver) {
-                "1" -> SManga.COMPLETED
-                "0" -> SManga.ONGOING
-                else -> SManga.UNKNOWN
+                "1" -> SManga.Status.COMPLETED
+                "0" -> SManga.Status.ONGOING
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -236,8 +236,8 @@ abstract class Qimao :
             return SChapter.create().apply {
                 url = "/shuku/$bookId-$id/"
                 name = if (locked) "🔒 $title" else title
-                chapter_number = index.toFloatOrNull() ?: -1f
-                date_upload = updateTime?.toLongOrNull()?.times(1000L) ?: 0L
+                chapterNumber = index.toFloatOrNull() ?: -1f
+                dateUpload = updateTime?.toLongOrNull()?.times(1000L) ?: 0L
             }
         }
     }

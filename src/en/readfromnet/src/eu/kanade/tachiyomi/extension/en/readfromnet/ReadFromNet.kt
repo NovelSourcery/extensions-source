@@ -1,19 +1,19 @@
 package eu.kanade.tachiyomi.novelextension.en.readfromnet
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import okhttp3.HttpUrl
 import okhttp3.Request
 import org.jsoup.nodes.Document
@@ -39,9 +39,9 @@ abstract class ReadFromNet :
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
     // ======================== Popular ========================
 
-    protected open fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/allbooks/page/$page/", headers)
+    protected open fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/allbooks/page/$page/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         val doc = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT).asJsoup()
         val novels = parseNovels(doc, isSearch = false)
@@ -50,9 +50,9 @@ abstract class ReadFromNet :
     }
     // ======================== Latest ========================
 
-    protected open fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/last_added_books/page/$page/", headers)
+    protected open fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/last_added_books/page/$page/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         val doc = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT).asJsoup()
         val novels = parseNovels(doc, isSearch = false)
@@ -63,7 +63,7 @@ abstract class ReadFromNet :
 
     protected open fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         val encodedQuery = URLEncoder.encode(query, "UTF-8")
-        return GET("$baseUrl/build_in_search/?q=$encodedQuery", headers)
+        return Request.Builder().url("$baseUrl/build_in_search/?q=$encodedQuery").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -88,7 +88,7 @@ abstract class ReadFromNet :
                 SManga.create().apply {
                     this.title = title
                     setSlugUrl(mangaPathTemplate, titleElement.attr("href"))
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                 }
             } catch (e: Exception) {
                 null
@@ -97,9 +97,9 @@ abstract class ReadFromNet :
     }
     // ======================== Details + Chapters ========================
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -129,7 +129,7 @@ abstract class ReadFromNet :
         title = doc.selectFirst("center > h2.title")?.text()
             ?.split(", \n\n")?.firstOrNull()?.trim() ?: ""
 
-        thumbnail_url = doc.selectFirst("article.box > div > center > div > a > img")?.attr("src")
+        thumbnailUrl = doc.selectFirst("article.box > div > center > div > a > img")?.attr("src")
 
         val descElement = doc.selectFirst("div.text3, div.text5")
         descElement?.select(".coll-ellipsis, a")?.remove()
@@ -154,9 +154,9 @@ abstract class ReadFromNet :
 
         // LN Reader: checks for status text
         status = when {
-            doc.text().contains("Completed", ignoreCase = true) -> SManga.COMPLETED
-            doc.text().contains("Ongoing", ignoreCase = true) -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            doc.text().contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
+            doc.text().contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -167,7 +167,7 @@ abstract class ReadFromNet :
             SChapter.create().apply {
                 name = "1"
                 url = novelPath
-                chapter_number = 1f
+                chapterNumber = 1f
             },
         )
 
@@ -188,7 +188,7 @@ abstract class ReadFromNet :
                 SChapter.create().apply {
                     name = chapterName
                     url = chapterUrl
-                    chapter_number = (index + 2).toFloat()
+                    chapterNumber = (index + 2).toFloat()
                 },
             )
         }

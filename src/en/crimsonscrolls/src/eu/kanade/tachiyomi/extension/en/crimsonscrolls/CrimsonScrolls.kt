@@ -3,21 +3,21 @@ package eu.kanade.tachiyomi.novelextension.en.crimsonscrolls
 import android.content.SharedPreferences
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
@@ -72,7 +72,7 @@ abstract class CrimsonScrolls :
                 setSlugUrl(href)
                 title = card.selectFirst(".cs-browse-card__body h2 a")?.let { it.attr("title").ifBlank { it.text() } }
                     ?.trim().orEmpty()
-                thumbnail_url = card.selectFirst(".cs-browse-card__cover img")?.let {
+                thumbnailUrl = card.selectFirst(".cs-browse-card__cover img")?.let {
                     it.attr("abs:data-src").ifBlank { it.attr("abs:src") }
                 }
             }
@@ -80,12 +80,12 @@ abstract class CrimsonScrolls :
         return MangasPage(mangas, hasNextPage = doc.selectFirst("a.page-numbers.next") != null)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val path = if (page > 1) "novels/recently-updated/page/$page/" else "novels/recently-updated/"
         return parseBrowse(client.get("$baseUrl/$path", headers, Fetch.DOCUMENT))
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = "$baseUrl/novels/".toHttpUrl().newBuilder()
@@ -97,9 +97,9 @@ abstract class CrimsonScrolls :
 
     // Details + Chapters
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -120,7 +120,7 @@ abstract class CrimsonScrolls :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1")?.text().orEmpty()
-        thumbnail_url = doc.selectFirst(".cs-cover img")?.let {
+        thumbnailUrl = doc.selectFirst(".cs-cover img")?.let {
             it.attr("abs:data-src").ifBlank { it.attr("abs:src") }
         }
         description = doc.selectFirst(".cs-about-synopsis .cs-prose, .cs-about-synopsis")?.formattedText()
@@ -129,11 +129,11 @@ abstract class CrimsonScrolls :
             ?.selectFirst("dd")?.text()
         genre = doc.select(".cs-detail-genres a").joinToString { it.text() }
         status = when (doc.selectFirst(".cs-cover-status")?.text()?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped", "cancelled" -> SManga.CANCELLED
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped", "cancelled" -> SManga.Status.CANCELLED
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -186,10 +186,10 @@ abstract class CrimsonScrolls :
             SChapter.create().apply {
                 setUrlWithoutDomain(href)
                 name = item.title.stripChapterNumberPrefix().ifBlank { "Chapter ${item.number}" }
-                chapter_number = item.number.toFloatOrNull() ?: -1f
-                date_upload = parseDate(item.date)
+                chapterNumber = item.number.toFloatOrNull() ?: -1f
+                dateUpload = parseDate(item.date)
             }
-        }.sortedByDescending { it.chapter_number }
+        }.sortedByDescending { it.chapterNumber }
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)

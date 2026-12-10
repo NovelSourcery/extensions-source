@@ -1,11 +1,11 @@
 package eu.kanade.tachiyomi.novelextension.en.sonicmtl
 
 import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
+import keiyoushi.source.model.MangasPage
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -14,9 +14,9 @@ import okhttp3.Request
 abstract class SonicMTL : MadaraNovel() {
     override val useNewChapterEndpointDefault = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = fetchListing(buildPopularMangaRequest(page))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchListing(buildPopularMangaRequest(page))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchListing(buildLatestUpdatesRequest(page))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchListing(buildLatestUpdatesRequest(page))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = fetchListing(buildSearchMangaRequest(page, query, filters))
 
@@ -95,7 +95,7 @@ abstract class SonicMTL : MadaraNovel() {
             url.toString()
         }
 
-        return GET(finalUrl, headers)
+        return Request.Builder().url(finalUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(

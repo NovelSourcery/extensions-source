@@ -1,6 +1,6 @@
 package keiyoushi.utils
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.SChapter
 
 private val volumePrefixRegex = Regex("""^\s*vol(?:ume)?\.?\s*\d+(?:\.\d+)?\s*[:,\-–—.)]*\s*""", RegexOption.IGNORE_CASE)
 
@@ -20,14 +20,14 @@ private val leadingChapterNumberRegex =
 private val leadingNumberRegex = Regex("""^\s*(\d+(?:\.\d+)?)(?:\s*[:：.\-–—)]+\s*|$)""")
 
 /**
- * Sets [SChapter.name] to [rawName] without its leading "Chapter N" style prefix, and [SChapter.chapter_number]
+ * Sets [SChapter.name] to [rawName] without its leading "Chapter N" style prefix, and [SChapter.chapterNumber]
  * from that prefix when it is not set yet. The name stays whole when the source already set a different number,
  * since the app would show that number instead. See [splitChapterNumber].
  */
 fun SChapter.setNameWithoutNumber(rawName: String) {
-    val (title, number) = nameWithoutNumber(rawName, chapter_number)
+    val (title, number) = nameWithoutNumber(rawName, chapterNumber)
     name = title
-    chapter_number = number
+    chapterNumber = number
 }
 
 internal fun nameWithoutNumber(rawName: String, chapterNumber: Float): Pair<String, Float> {

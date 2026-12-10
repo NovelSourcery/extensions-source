@@ -1,20 +1,19 @@
 package eu.kanade.tachiyomi.novelextension.ar.goldenrest
 
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.jsonInstance
 import keiyoushi.utils.toJsonRequestBody
@@ -42,16 +41,16 @@ abstract class GoldenRest :
         .add("Accept", "application/json")
         .add("X-Requested-With", "XMLHttpRequest")
 
-    private fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/api/releases?page=$page", headers)
+    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/api/releases?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         return parseReleasesResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    private fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/api/releases?page=$page", headers)
+    private fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/api/releases?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         return parseReleasesResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
@@ -70,12 +69,12 @@ abstract class GoldenRest :
     private fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         if (query.startsWith("ID:")) {
             val id = query.removePrefix("ID:").trim()
-            return GET("$baseUrl/api/mangas/$id", headers)
+            return Request.Builder().url("$baseUrl/api/mangas/$id").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         val body = SearchRequestDto(query, page.toString()).toJsonRequestBody()
 
-        return POST("$baseUrl/api/mangas/search", headers, body)
+        return Request.Builder().url("$baseUrl/api/mangas/search").headers(headers).post(body).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -106,11 +105,11 @@ abstract class GoldenRest :
 
     private fun mangaId(manga: SManga): String = mangaPathTemplate.resolve(manga.url).removePrefix("/mangas/").substringBefore("/")
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET("$baseUrl/api/mangas/${mangaId(manga)}", headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url("$baseUrl/api/mangas/${mangaId(manga)}").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -145,11 +144,11 @@ abstract class GoldenRest :
                         if (release.volume > 0) append(" (المجلد ${release.volume})")
                         if (release.title.isNotBlank()) append(" - ${release.title}")
                     }
-                    chapter_number = release.chapter
-                    date_upload = parseDate(release.created_at)
+                    chapterNumber = release.chapter
+                    dateUpload = parseDate(release.created_at)
                 }
             }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
@@ -230,7 +229,7 @@ abstract class GoldenRest :
     private fun MangaDto.toSManga(): SManga = SManga.create().apply {
         url = mangaPathTemplate.slug("/mangas/$id/${this@toSManga.title.toSlug()}")
         title = arabic_title?.takeIf { it.isNotBlank() } ?: this@toSManga.title
-        thumbnail_url = if (cover.isNotBlank()) {
+        thumbnailUrl = if (cover.isNotBlank()) {
             "$coverUrl/uploads/manga/cover/$id/$cover"
         } else {
             ""
@@ -240,9 +239,9 @@ abstract class GoldenRest :
         artist = this@toSManga.artists.firstOrNull()?.name
         genre = this@toSManga.categories.joinToString { it.name }
         status = when (this@toSManga.storyStatus) {
-            1 -> SManga.COMPLETED
-            2 -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            1 -> SManga.Status.COMPLETED
+            2 -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 

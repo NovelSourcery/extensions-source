@@ -7,16 +7,16 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -40,9 +40,9 @@ abstract class SainokanTls :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val requestUrl = "$baseUrl/novels".toHttpUrl().newBuilder().apply {
@@ -59,7 +59,7 @@ abstract class SainokanTls :
                 url = card.absUrl("href").toHttpUrl().pathSegments.last()
                 title = card.selectFirst("h3")!!.text()
                 author = card.selectFirst("p.text-secondary")?.text()
-                thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = card.selectFirst("img")?.absUrl("src")
             }
         }
         return MangasPage(mangas, document.selectFirst("a[rel=next]") != null)
@@ -77,7 +77,7 @@ abstract class SainokanTls :
         return parseMangaDetails(client.get("$baseUrl/novel/$slug", Fetch.DOCUMENT).asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -89,15 +89,15 @@ abstract class SainokanTls :
 
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1")!!.text()
-        thumbnail_url = document.selectFirst("main img[src*=/storage/covers/]")?.absUrl("src")
+        thumbnailUrl = document.selectFirst("main img[src*=/storage/covers/]")?.absUrl("src")
         author = document.infoRow("fa-user")
         val type = document.infoRow("fa-tag")
         val statusText = document.infoRow("fa-signal")
         status = when (statusText?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "on hiatus", "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "on hiatus", "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         genre = buildList {
             type?.let(::add)
@@ -138,13 +138,13 @@ abstract class SainokanTls :
                     link != null -> SChapter.create().apply {
                         url = link.absUrl("href").toHttpUrl().pathSegments.last()
                         name = link.text()
-                        chapter_number = index + 1f
+                        chapterNumber = index + 1f
                     }
                     showLocked -> SChapter.create().apply {
                         // Locked rows carry no link, so key them by position under the novel.
                         url = "$mangaSlug/$LOCKED_MARKER/${index + 1}"
                         name = "🔒 " + row.selectFirst("span.font-medium")!!.text()
-                        chapter_number = index + 1f
+                        chapterNumber = index + 1f
                     }
                     else -> null
                 }

@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.novelshaven
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.tryParseDate
 import kotlinx.serialization.SerialName
@@ -37,14 +37,14 @@ class SeriesDto(
 ) {
     fun toSManga() = SManga.create().apply {
         title = this@SeriesDto.title
-        thumbnail_url = optimizedCoverUrl ?: coverUrl
+        thumbnailUrl = optimizedCoverUrl ?: coverUrl
         author = this@SeriesDto.author?.takeIf { it.isNotBlank() }
         status = when (this@SeriesDto.status) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         genre = (seriesGenres.map { it.genres.name } + seriesTags.map { it.tags.name })
             .distinct()
@@ -104,13 +104,13 @@ class ChapterDto(
     fun toSChapter(slug: String) = SChapter.create().apply {
         val number = chapterNum.toString().removeSuffix(".0")
         url = "$slug/chapter-$number"
-        chapter_number = chapterNum
+        chapterNumber = chapterNum
         name = buildString {
             if (isPremium) append("🔒 ")
             append("Chapter ").append(number)
             title?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
         }
-        date_upload = DATE_FORMAT.tryParseDate(createdOn, ZoneOffset.UTC)
+        dateUpload = DATE_FORMAT.tryParseDate(createdOn, ZoneOffset.UTC)
     }
 }
 

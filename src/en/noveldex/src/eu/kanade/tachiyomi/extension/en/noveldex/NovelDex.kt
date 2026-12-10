@@ -8,15 +8,15 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
@@ -85,7 +85,7 @@ abstract class NovelDex :
 
     // ======================== Popular ========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/api/series".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", "24")
@@ -96,7 +96,7 @@ abstract class NovelDex :
 
     // ======================== Latest ========================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/api/series".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", "24")
@@ -213,7 +213,7 @@ abstract class NovelDex :
                     SManga.create().apply {
                         this.title = title
                         this.url = "$urlType/$slug"
-                        this.thumbnail_url = cover
+                        this.thumbnailUrl = cover
                     }
                 } catch (e: Exception) {
                     null
@@ -228,15 +228,15 @@ abstract class NovelDex :
         }
     }
 
-    private fun parseStatus(status: String?): Int = when (status) {
-        "ONGOING" -> SManga.ONGOING
-        "COMPLETED" -> SManga.COMPLETED
-        "MASS_RELEASED" -> SManga.COMPLETED
-        "HIATUS" -> SManga.ON_HIATUS
-        "DROPPED" -> SManga.CANCELLED
-        "CANCELLED" -> SManga.CANCELLED
-        "COMING_SOON" -> SManga.UNKNOWN
-        else -> SManga.UNKNOWN
+    private fun parseStatus(status: String?): SManga.Status = when (status) {
+        "ONGOING" -> SManga.Status.ONGOING
+        "COMPLETED" -> SManga.Status.COMPLETED
+        "MASS_RELEASED" -> SManga.Status.COMPLETED
+        "HIATUS" -> SManga.Status.ON_HIATUS
+        "DROPPED" -> SManga.Status.CANCELLED
+        "CANCELLED" -> SManga.Status.CANCELLED
+        "COMING_SOON" -> SManga.Status.UNKNOWN
+        else -> SManga.Status.UNKNOWN
     }
 
     /**
@@ -318,7 +318,7 @@ abstract class NovelDex :
 
             val coverImg = Regex(""""coverImage"\s*:\s*"((?:[^"\\]|\\.]*)"""").find(seriesJson)
                 ?.groupValues?.get(1)?.unescape()
-            thumbnail_url = coverImg?.let { if (it.startsWith("/")) baseUrl + it else it }
+            thumbnailUrl = coverImg?.let { if (it.startsWith("/")) baseUrl + it else it }
 
             // Author from "team" object name field
             author = Regex(""""team"\s*:\s*\{[^}]*"name"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(seriesJson)
@@ -373,7 +373,7 @@ abstract class NovelDex :
         description = desc?.trim()?.takeIf { it.isNotBlank() }
 
         val coverImg = Regex(""""coverImage"\s*:\s*"(/[^"]+)"""").find(body)?.groupValues?.get(1)
-        thumbnail_url = coverImg?.let { baseUrl + it }
+        thumbnailUrl = coverImg?.let { baseUrl + it }
 
         author = Regex(""""team"\s*:\s*\{[^}]*"name"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(body)
             ?.groupValues?.get(1)?.unescape()
@@ -397,7 +397,7 @@ abstract class NovelDex :
 
     // ======================== Chapters ========================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -434,7 +434,7 @@ abstract class NovelDex :
                 val arr = json.parseToJsonElement(allChaptersMatch.groupValues[1]).jsonArray
                 parseChaptersFromArray(arr, seriesType, novelSlug, chapters, showLocked)
                 if (chapters.isNotEmpty()) {
-                    return chapters.sortedByDescending { it.chapter_number }
+                    return chapters.sortedByDescending { it.chapterNumber }
                 }
             } catch (_: Exception) {}
         }
@@ -471,7 +471,7 @@ abstract class NovelDex :
                 }
             }
 
-            return chapters.distinctBy { it.chapter_number }.sortedByDescending { it.chapter_number }
+            return chapters.distinctBy { it.chapterNumber }.sortedByDescending { it.chapterNumber }
         }
 
         // TERTIARY: chapterCount from series{} — build sequential list
@@ -484,7 +484,7 @@ abstract class NovelDex :
                     SChapter.create().apply {
                         url = "/series/$seriesType/$novelSlug/chapter/$n"
                         name = "Chapter $n"
-                        chapter_number = n.toFloat()
+                        chapterNumber = n.toFloat()
                     },
                 )
             }
@@ -531,7 +531,7 @@ abstract class NovelDex :
             } catch (_: Exception) {}
         }
 
-        return chapters.distinctBy { it.chapter_number }.sortedByDescending { it.chapter_number }
+        return chapters.distinctBy { it.chapterNumber }.sortedByDescending { it.chapterNumber }
     }
 
     /**
@@ -559,8 +559,8 @@ abstract class NovelDex :
                     SChapter.create().apply {
                         url = "/series/$seriesType/$novelSlug/chapter/$number"
                         name = if (isLocked) "\uD83D\uDD12 $chTitle" else chTitle
-                        chapter_number = number.toFloat()
-                        date_upload = publishedAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
+                        chapterNumber = number.toFloat()
+                        dateUpload = publishedAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
                     },
                 )
             } catch (_: Exception) {}

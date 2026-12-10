@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.multisrc.novelbin
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stripChapterNumberPrefix
 import kotlinx.serialization.Serializable
@@ -37,9 +37,9 @@ abstract class NovelBin :
         .addQueryParameter("page", page.toString())
         .build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseListing(client.get(listingUrl("monthvisit", page), headers, Fetch.DOCUMENT).asJsoup(), page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseListing(client.get(listingUrl("monthvisit", page), headers, Fetch.DOCUMENT).asJsoup(), page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseListing(client.get(listingUrl("dayvisit", page), headers, Fetch.DOCUMENT).asJsoup(), page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseListing(client.get(listingUrl("dayvisit", page), headers, Fetch.DOCUMENT).asJsoup(), page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genre = filters.filterIsInstance<GenreFilter>().firstOrNull()?.state?.trim().orEmpty()
@@ -59,7 +59,7 @@ abstract class NovelBin :
             SManga.create().apply {
                 url = slugOf(card.attr("href"))
                 title = card.attr("title").ifBlank { card.selectFirst("h3")?.text().orEmpty() }
-                thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = card.selectFirst("img")?.absUrl("src")
                 author = card.selectFirst("[class*=author]")?.ownText()?.trim()?.ifEmpty { null }
             }
         }.distinctBy { it.url }
@@ -77,7 +77,7 @@ abstract class NovelBin :
         return parseDetails(client.get("$baseUrl/novel-bin/$slug/", headers, Fetch.DOCUMENT).asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -96,13 +96,13 @@ abstract class NovelBin :
     private fun parseDetails(doc: Document): SManga = SManga.create().apply {
         val main = doc.selectFirst("main") ?: doc
         title = main.selectFirst("h1")?.text().orEmpty()
-        thumbnail_url = main.selectFirst("img[alt^=Cover of]")?.absUrl("src")
+        thumbnailUrl = main.selectFirst("img[alt^=Cover of]")?.absUrl("src")
         author = main.selectFirst("[class*=detail-author]")?.text()?.removePrefix("By ")?.trim()?.ifEmpty { null }
         genre = main.select("header a[href*=/genre/]").joinToString { it.text().trim() }
         status = when (fact(main, "Status")?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
         description = main.selectFirst("div[class*=synopsis]")?.let(::synopsis)
     }
@@ -124,7 +124,7 @@ abstract class NovelBin :
             SChapter.create().apply {
                 this.url = slugOf(chapter.url)
                 name = chapter.title.stripChapterNumberPrefix()
-                chapter_number = chapter.index.toFloat()
+                chapterNumber = chapter.index.toFloat()
             }
         }.reversed()
     }

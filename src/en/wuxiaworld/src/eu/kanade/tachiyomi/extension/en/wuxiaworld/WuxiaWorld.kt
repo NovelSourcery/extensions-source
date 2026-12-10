@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.novelextension.en.wuxiaworld
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
@@ -29,16 +29,16 @@ abstract class WuxiaWorld :
 
     override val supportsLatest = false
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/api/novels".toHttpUrl().newBuilder().addQueryParameter("page", page.toString()).build()
         val result = client.get(url, headers, Fetch.XHR).parseAs<NovelListDto>()
         return MangasPage(result.items.map { it.toSManga() }, page * PAGE_SIZE < result.total)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        if (query.isBlank()) return getPopularManga(page)
+        if (query.isBlank()) return getPopularMangaList(page)
         val url = "$baseUrl/api/novels/search".toHttpUrl().newBuilder().addQueryParameter("query", query.trim()).build()
         val result = client.get(url, headers, Fetch.XHR).parseAs<NovelListDto>()
         return MangasPage(result.items.map { it.toSManga() }, false)
@@ -52,7 +52,7 @@ abstract class WuxiaWorld :
         return fetchNovel(slug)?.toSManga()?.apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -126,8 +126,8 @@ abstract class WuxiaWorld :
                 chapters += SChapter.create().apply {
                     url = "$slug/${chapter.slug}"
                     name = if (locked) "🔒 ${chapter.name}" else chapter.name
-                    chapter_number = chapter.number?.toFloat() ?: chapter.offset.toFloat()
-                    date_upload = chapter.publishedAt * 1000
+                    chapterNumber = chapter.number?.toFloat() ?: chapter.offset.toFloat()
+                    dateUpload = chapter.publishedAt * 1000
                 }
             }
         }
@@ -221,7 +221,7 @@ abstract class WuxiaWorld :
         return SManga.create().apply {
             url = novel.slug
             title = novel.name
-            thumbnail_url = novel.coverUrl.ifEmpty { null }
+            thumbnailUrl = novel.coverUrl.ifEmpty { null }
             author = novel.author.ifEmpty { null }
             genre = novel.genres.joinToString()
             description = listOf(novel.description, novel.synopsis)
@@ -230,10 +230,10 @@ abstract class WuxiaWorld :
                 .joinToString("\n\n")
                 .ifEmpty { null }
             status = when (novel.status) {
-                STATUS_ACTIVE -> SManga.ONGOING
-                STATUS_HIATUS -> SManga.ON_HIATUS
-                STATUS_FINISHED -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                STATUS_ACTIVE -> SManga.Status.ONGOING
+                STATUS_HIATUS -> SManga.Status.ON_HIATUS
+                STATUS_FINISHED -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -278,7 +278,7 @@ abstract class WuxiaWorld :
         fun toSManga(): SManga = SManga.create().apply {
             url = slug
             title = name
-            thumbnail_url = coverUrl
+            thumbnailUrl = coverUrl
         }
     }
 

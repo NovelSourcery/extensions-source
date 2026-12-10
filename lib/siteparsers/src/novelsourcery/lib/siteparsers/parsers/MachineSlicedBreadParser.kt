@@ -1,11 +1,12 @@
 package novelsourcery.lib.siteparsers.parsers
 
-import eu.kanade.tachiyomi.network.GET
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import novelsourcery.lib.siteparsers.SiteParser
 import novelsourcery.lib.siteparsers.domainKey
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -18,7 +19,7 @@ class MachineSlicedBreadParser : SiteParser {
         val targetDoc = if (pathSegments.size == 1) {
             val redirectPath = doc.select(".entry-content a").first()?.attr("href")
                 ?: throw Exception("Chapter path not found.")
-            val resp = client.newCall(GET(redirectPath, headers)).execute()
+            val resp = client.newCall(Request.Builder().url(redirectPath).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
             Jsoup.parse(resp.body.string(), redirectPath)
         } else {
             doc

@@ -1,19 +1,19 @@
 package eu.kanade.tachiyomi.novelextension.ar.azora
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import okhttp3.HttpUrl
 import okhttp3.Request
@@ -38,12 +38,12 @@ abstract class Azora :
 
     private fun buildListRequest(page: Int, tag: String, query: String): Request {
         val term = URLEncoder.encode(query, "UTF-8")
-        return GET("$apiUrl/api/posts?page=$page&perPage=$perPage&searchTerm=$term&isNovel=true&tag=$tag", headers)
+        return Request.Builder().url("$apiUrl/api/posts?page=$page&perPage=$perPage&searchTerm=$term&isNovel=true&tag=$tag").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangasPage(buildListRequest(page, "hot", ""), page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangasPage(buildListRequest(page, "hot", ""), page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangasPage(buildListRequest(page, "new", ""), page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangasPage(buildListRequest(page, "new", ""), page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseMangasPage(buildListRequest(page, "new", query), page)
 
@@ -62,7 +62,7 @@ abstract class Azora :
         return parseMangaDetails(html).apply { this.url = mangaPathTemplate.slug(url.encodedPath) }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -90,7 +90,7 @@ abstract class Azora :
                 ?: doc.selectFirst("h1[itemProp=name]")?.text()
                 ?: doc.selectFirst("meta[property=og:title]")?.attr("content")
                 ?: ""
-            thumbnail_url = post?.featuredImage?.takeIf { it.isNotBlank() }
+            thumbnailUrl = post?.featuredImage?.takeIf { it.isNotBlank() }
                 ?: doc.selectFirst("img[itemProp=image]")?.attr("abs:src")
                 ?: doc.selectFirst("meta[property=og:image]")?.attr("content")
             description = post?.postContent?.takeIf { it.isNotBlank() }
@@ -99,9 +99,9 @@ abstract class Azora :
             genre = post?.genres?.takeIf { it.isNotEmpty() }?.joinToString { it.name }
                 ?: doc.select("a[itemProp=genre]").joinToString { it.text() }
             status = when (post?.seriesStatus?.lowercase() ?: "") {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
             author = post?.alternativeTitles?.trim()
         }
@@ -126,7 +126,7 @@ abstract class Azora :
         return response.parseAs<ChaptersResponse>().post.chapters
             .filter { it.slug.isNotBlank() }
             .map { it.toSChapter(slug) }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))

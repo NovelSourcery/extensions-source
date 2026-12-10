@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.ar.novltime
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -80,15 +80,15 @@ class NovelDto(
     fun toSManga(): SManga = SManga.create().apply {
         url = this@NovelDto.slug
         title = this@NovelDto.title
-        thumbnail_url = coverUrl?.let { if (it.startsWith("http")) it else SITE_URL + it }
+        thumbnailUrl = coverUrl?.let { if (it.startsWith("http")) it else SITE_URL + it }
         author = this@NovelDto.author.orEmpty()
         description = descriptionLong?.takeIf { it.isNotBlank() } ?: descriptionShort.orEmpty()
         genre = this@NovelDto.genres.joinToString { genreLabel(it) }
         status = when (this@NovelDto.completionStatus?.uppercase()) {
-            "COMPLETED" -> SManga.COMPLETED
-            "ONGOING" -> SManga.ONGOING
-            "HIATUS" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "COMPLETED" -> SManga.Status.COMPLETED
+            "ONGOING" -> SManga.Status.ONGOING
+            "HIATUS" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 }
@@ -121,7 +121,7 @@ class ChapterDto(
     fun toSChapter(novelSlug: String): SChapter = SChapter.create().apply {
         url = "/ar/novel/$novelSlug/chapter/$slug"
         name = title.ifBlank { "الفصل $order" }
-        chapter_number = order.toFloat()
-        date_upload = publishedAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
+        chapterNumber = order.toFloat()
+        dateUpload = publishedAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
     }
 }

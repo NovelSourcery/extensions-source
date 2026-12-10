@@ -5,23 +5,23 @@ import android.util.Base64
 import android.webkit.CookieManager
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.call
 import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -169,17 +169,17 @@ abstract class Fenrirealm :
      */
     private val mangaPathTemplate = SlugPath("/series/")
 
-    private fun buildPopularMangaRequest(page: Int): Request = GET("$apiBaseUrl/home/popular-series", headers)
+    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$apiBaseUrl/home/popular-series").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val novels = client.get(request.url, request.headers, Fetch.XHR).parseAs<List<NovelDto>>()
         return MangasPage(novels.map { it.toSManga(baseUrl, mangaPathTemplate) }, false)
     }
 
-    private fun buildLatestUpdatesRequest(page: Int): Request = GET("$apiBaseUrl/series?page=$page&per_page=20&status=any&sort=latest", headers)
+    private fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$apiBaseUrl/series?page=$page&per_page=20&status=any&sort=latest").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         return parseSearchResultsResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
@@ -239,7 +239,7 @@ abstract class Fenrirealm :
             }
         }.build()
 
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -254,15 +254,15 @@ abstract class Fenrirealm :
 
     private fun buildMangaDetailsRequest(manga: SManga): Request {
         val slug = mangaPathTemplate.resolve(manga.url).removePrefix("/").removeSuffix("/").removePrefix("series/")
-        return GET("$apiBaseUrl/series/$slug", headers)
+        return Request.Builder().url("$apiBaseUrl/series/$slug").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun buildChapterListRequest(manga: SManga): Request {
         val slug = mangaPathTemplate.resolve(manga.url).removePrefix("/").removeSuffix("/").removePrefix("series/")
-        return GET("$apiBaseUrl/series/$slug/chapters", headers)
+        return Request.Builder().url("$apiBaseUrl/series/$slug/chapters").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -340,8 +340,8 @@ abstract class Fenrirealm :
                         ?.let { append(" - $it") }
                 }
                 @Suppress("DEPRECATION")
-                chapter_number = (index + 1).toFloat()
-                date_upload = parseDate(chapter.createdAt)
+                chapterNumber = (index + 1).toFloat()
+                dateUpload = parseDate(chapter.createdAt)
 
                 setNumber(
                     buildString {
@@ -611,7 +611,7 @@ abstract class Fenrirealm :
         fun toSManga(baseUrl: String, mangaPathTemplate: SlugPath): SManga = SManga.create().apply {
             url = mangaPathTemplate.slug("/series/$slug")
             this.title = this@NovelDto.title.replace(INVISIBLE_CHARS, "").trim()
-            thumbnail_url = if (!cover.isNullOrEmpty()) {
+            thumbnailUrl = if (!cover.isNullOrEmpty()) {
                 if (cover.startsWith("http")) cover else "$baseUrl/$cover"
             } else {
                 null
@@ -681,10 +681,10 @@ abstract class Fenrirealm :
                 .joinToString()
 
             this.status = when (this@NovelDto.status?.lowercase()) {
-                "on-going", "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                "hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "on-going", "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
 

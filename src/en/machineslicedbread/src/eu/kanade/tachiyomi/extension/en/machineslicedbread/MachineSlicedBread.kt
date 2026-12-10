@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.machineslicedbread
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
@@ -34,9 +34,9 @@ abstract class MachineSlicedBread :
 
     override val supportsLatest = false
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val section = filters.firstInstanceOrNull<SectionFilter>()?.value
@@ -108,7 +108,7 @@ abstract class MachineSlicedBread :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -131,7 +131,7 @@ abstract class MachineSlicedBread :
             SChapter.create().apply {
                 url = path
                 this.name = name
-                CHAPTER_NUMBER.find(name)?.groupValues?.get(1)?.toFloatOrNull()?.let { chapter_number = it }
+                CHAPTER_NUMBER.find(name)?.groupValues?.get(1)?.toFloatOrNull()?.let { chapterNumber = it }
             }
         }.toMutableList()
         chapterList.lastOrNull()?.let { last -> chapterList += newerChapters(last).filter { seen.add(it.url.canonical()) } }
@@ -166,13 +166,13 @@ abstract class MachineSlicedBread :
             this.title = title
             author = content.wholeText().lines().firstNotNullOfOrNull { AUTHOR.matchEntire(it.trim())?.groupValues?.get(1) }
             description = synopsis.joinToString("\n\n").ifEmpty { null }
-            thumbnail_url = content.select("img[src]").map { it.absUrl("src") }
+            thumbnailUrl = content.select("img[src]").map { it.absUrl("src") }
                 .firstOrNull { it.startsWith("http") && !PLACEHOLDER_COVER.containsMatchIn(it) }
             status = when (listed.await()?.section) {
-                "caught-up", "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                "hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "caught-up", "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
         SMangaUpdate(details, chapterList.asReversed())
@@ -213,8 +213,8 @@ abstract class MachineSlicedBread :
                     this.url = path
                     name = Jsoup.parse(item.title.rendered).text().replace(BEFORE_CHAPTER, "")
                         .replaceFirstChar { it.uppercase() }.ifEmpty { "Chapter $number" }
-                    chapter_number = number.toFloat()
-                    date_upload = Instant.tryParse(item.date?.let { "${it}Z" })
+                    chapterNumber = number.toFloat()
+                    dateUpload = Instant.tryParse(item.date?.let { "${it}Z" })
                 }
             }
             if (reachedListed || items.size < 100) break

@@ -3,22 +3,22 @@ package eu.kanade.tachiyomi.novelextension.en.mtlwuxia
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.jsonInstance
@@ -38,6 +38,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import okhttp3.Response
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -125,9 +126,9 @@ abstract class MTLWuxia :
         return JsonObject(map)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = novelListParse(client.get(novelListUrl(page, baseListInput("views")), headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = novelListParse(client.get(novelListUrl(page, baseListInput("views")), headers, Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = novelListParse(client.get(novelListUrl(page, baseListInput("latest")), headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = novelListParse(client.get(novelListUrl(page, baseListInput("latest")), headers, Fetch.DOCUMENT))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         var sortBy = "latest"
@@ -203,14 +204,14 @@ abstract class MTLWuxia :
                         append("Chapter ${chapter.number.toInt()}")
                         chapter.title?.takeIf { it.isNotBlank() }?.let { append(" - $it") }
                     }
-                    chapter_number = chapter.number
-                    date_upload = parseDate(chapter.publishedAt)
+                    chapterNumber = chapter.number
+                    dateUpload = parseDate(chapter.publishedAt)
                 }
             }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -291,7 +292,7 @@ abstract class MTLWuxia :
                 .addQueryParameter("batch", "1")
                 .addQueryParameter("input", jsonInstance.encodeToString(batchInput))
                 .build()
-            val results = client.newCall(GET(url, headers)).execute().parseAs<JsonElement>().jsonArray
+            val results = client.newCall(Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().parseAs<JsonElement>().jsonArray
 
             fun parseOptions(element: JsonElement): List<FilterOption> = element
                 .jsonObject["result"]!!
@@ -432,16 +433,16 @@ abstract class MTLWuxia :
                     append(stats.joinToString("\n"))
                 }
             }
-            thumbnail_url = coverImage
+            thumbnailUrl = coverImage
             genre = (genres.mapNotNull { it.genre?.name } + tags.mapNotNull { it.tag?.name })
                 .distinct()
                 .joinToString()
             status = when (this@NovelDto.status?.uppercase()) {
-                "ONGOING" -> SManga.ONGOING
-                "COMPLETED" -> SManga.COMPLETED
-                "HIATUS" -> SManga.ON_HIATUS
-                "DROPPED" -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                "ONGOING" -> SManga.Status.ONGOING
+                "COMPLETED" -> SManga.Status.COMPLETED
+                "HIATUS" -> SManga.Status.ON_HIATUS
+                "DROPPED" -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
     }

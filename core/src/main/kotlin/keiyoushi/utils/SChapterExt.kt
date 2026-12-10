@@ -1,14 +1,16 @@
 package keiyoushi.utils
 
+import keiyoushi.source.model.NUMBER
 import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.VOLUME
 import eu.kanade.tachiyomi.source.model.SChapter as LibSChapter
 
 fun SChapter.setNumber(number: String?) {
-    this.number = number
+    tsundokuExtras[NUMBER] = number
 }
 
 fun SChapter.setVolume(volume: String?) {
-    this.volume = volume
+    tsundokuExtras[VOLUME] = volume
 }
 
 // Reflection keeps extensions working in apps whose SChapter has no number or volume.

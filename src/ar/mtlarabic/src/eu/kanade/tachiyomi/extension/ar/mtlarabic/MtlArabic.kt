@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.ar.mtlarabic
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
@@ -46,11 +46,11 @@ abstract class MtlArabic :
 
     // There is no popularity metric on the site, so "popular" is the longest novels: the listing
     // sorted by chapter count, which is a standing signal of a novel people stayed with.
-    override suspend fun getPopularManga(page: Int): MangasPage = getNovelsPage(
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getNovelsPage(
         listingUrl(page, SORT_BY_CHAPTERS),
     )
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getNovelsPage(
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getNovelsPage(
         listingUrl(page, SORT_BY_LATEST),
     )
 
@@ -91,7 +91,7 @@ abstract class MtlArabic :
     private fun parseDetails(details: NovelDetails) = SManga.create().apply {
         url = ID_PREFIX + details.id
         title = details.name
-        thumbnail_url = coverUrl(baseUrl, details.image)
+        thumbnailUrl = coverUrl(baseUrl, details.image)
         description = details.description
         // The site files the Chinese original title here; it is the only name besides the
         // Arabic one, and the library has no author field of its own.
@@ -117,7 +117,7 @@ abstract class MtlArabic :
 
     // ==================== Chapters ====================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -146,7 +146,7 @@ abstract class MtlArabic :
             fetchChapterPage(details.id, page).chapters.mapTo(chapters) { it.toSChapter(details.slug) }
         }
 
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     // The one endpoint that answers with bare JSON, so no island extraction here.

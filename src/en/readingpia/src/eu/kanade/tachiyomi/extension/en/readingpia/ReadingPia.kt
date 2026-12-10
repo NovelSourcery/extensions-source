@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.readingpia
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,9 +31,9 @@ abstract class ReadingPia :
     KeiSource(),
     NovelSource {
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SortFilter(1)))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SortFilter(1)))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = coroutineScope {
         val url = "$baseUrl/series".toHttpUrl().newBuilder().apply {
@@ -53,7 +53,7 @@ abstract class ReadingPia :
                     this.url = slug
                     // The listing cuts long titles short with "...".
                     this.title = if (title.endsWith("...")) fetchTitle(slug) else title
-                    thumbnail_url = link.selectFirst("img")?.absUrl("src")
+                    thumbnailUrl = link.selectFirst("img")?.absUrl("src")
                 }
             }
         }.awaitAll().distinctBy { it.url }
@@ -76,7 +76,7 @@ abstract class ReadingPia :
         return parseDetails(client.get(seriesUrl(slug), Fetch.DOCUMENT).asJsoup(), slug)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -92,23 +92,23 @@ abstract class ReadingPia :
             SChapter.create().apply {
                 url = path
                 this.name = name
-                chapter_number = number.toFloat()
-                date_upload = parseRelativeDate(spans.last()?.text())
+                chapterNumber = number.toFloat()
+                dateUpload = parseRelativeDate(spans.last()?.text())
             }
-        }.distinctBy { it.url }.sortedByDescending { it.chapter_number }
+        }.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
         return SMangaUpdate(parseDetails(document, manga.url), chapterList)
     }
 
     private fun parseDetails(document: Document, slug: String) = SManga.create().apply {
         url = slug
         title = document.selectFirst(".novel-title")!!.text()
-        thumbnail_url = document.selectFirst(".novel-cover img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".novel-cover img")?.absUrl("src")
         author = document.selectFirst(".novel-info .text-secondary")?.text()?.replace(BY_PREFIX, "")?.ifEmpty { null }
         status = when (document.selectFirst(".novel-info .badge")?.text()?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         genre = document.select(".novel-tags a[href]").map { it.text() }.filter(String::isNotEmpty).distinct().joinToString()
         // A script fills the synopsis in from a template literal.

@@ -8,7 +8,6 @@ keiyoushi {
     name = "NovelsPl"
     versionCode = 3
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         name = "Novels.pl"

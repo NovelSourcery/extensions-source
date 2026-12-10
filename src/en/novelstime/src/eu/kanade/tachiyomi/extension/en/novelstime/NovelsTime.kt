@@ -3,17 +3,17 @@ package eu.kanade.tachiyomi.novelextension.en.novelstime
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stripChapterNumberPrefix
@@ -42,9 +42,9 @@ abstract class NovelsTime :
 
     private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, "popular", "", "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(page, "popular", "", "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = browse(page, "updated", "", "")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = browse(page, "updated", "", "")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) {
@@ -79,7 +79,7 @@ abstract class NovelsTime :
             SManga.create().apply {
                 url = slug
                 title = link.text()
-                thumbnail_url = document.selectFirst("a[href=/novel/$slug] img")?.attr("abs:src")
+                thumbnailUrl = document.selectFirst("a[href=/novel/$slug] img")?.attr("abs:src")
             }
         }.distinctBy { it.url }
         val last = document.select("a[href*=page=]")
@@ -96,7 +96,7 @@ abstract class NovelsTime :
         return parseDetails(client.get("$baseUrl/novel/$slug", headers, Fetch.DOCUMENT).asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -109,12 +109,12 @@ abstract class NovelsTime :
 
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1")?.text().orEmpty()
-        thumbnail_url = document.selectFirst("img.shadow-lg")?.attr("abs:src")
+        thumbnailUrl = document.selectFirst("img.shadow-lg")?.attr("abs:src")
         author = document.infoValue("Author:")
         status = when (document.infoValue("Status:")?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
         genre = document.select("a[href*=genre=]").map { it.text() }.filter { it.isNotEmpty() }.distinct().joinToString()
         description = document.selectFirst("[data-content=overview] .prose")?.wholeText()?.trim()
@@ -139,8 +139,8 @@ abstract class NovelsTime :
                 chapters += SChapter.create().apply {
                     url = link.attr("href").substringAfter("/novel/").trim('/')
                     name = rawName.stripChapterNumberPrefix()
-                    chapter_number = CHAPTER_NUMBER.find(rawName)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
-                    date_upload = dateFormat.tryParseDate(spans.getOrNull(1)?.text())
+                    chapterNumber = CHAPTER_NUMBER.find(rawName)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+                    dateUpload = dateFormat.tryParseDate(spans.getOrNull(1)?.text())
                 }
             }
             if (links.size < CHAPTER_PAGE) break

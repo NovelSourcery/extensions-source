@@ -4,16 +4,16 @@ import android.util.Base64
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.stripChapterNumberPrefix
@@ -30,9 +30,9 @@ abstract class Rechapters :
     KeiSource(),
     NovelSource {
 
-    override suspend fun getPopularManga(page: Int): MangasPage = search(page, sort = "popularity_score")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = search(page, sort = "popularity_score")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = search(page, sort = "last_chapter_at_ts")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = search(page, sort = "last_chapter_at_ts")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val sortFilter = filters.filterIsInstance<SortFilter>().firstOrNull()
@@ -107,7 +107,7 @@ abstract class Rechapters :
         title = this@toSManga.title
         author = this@toSManga.author
         description = intro
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         if (tags.isNotEmpty()) genre = tags.joinToString()
         status = statusFor(writingStatusCode)
 
@@ -115,11 +115,11 @@ abstract class Rechapters :
         if (altTitlesList.isNotEmpty()) setAltTitles(altTitlesList)
     }
 
-    private fun statusFor(code: String?): Int = when (code) {
-        "ongoing" -> SManga.ONGOING
-        "completed" -> SManga.COMPLETED
-        "hiatus" -> SManga.ON_HIATUS
-        else -> SManga.UNKNOWN
+    private fun statusFor(code: String?): SManga.Status = when (code) {
+        "ongoing" -> SManga.Status.ONGOING
+        "completed" -> SManga.Status.COMPLETED
+        "hiatus" -> SManga.Status.ON_HIATUS
+        else -> SManga.Status.UNKNOWN
     }
 
     override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url
@@ -142,16 +142,16 @@ abstract class Rechapters :
             url = manga.url
             title = doc.selectFirst("h1")?.text() ?: manga.title
             author = doc.selectFirst("a[href^=\"/search?q=\"]")?.text() ?: manga.author
-            thumbnail_url = doc.selectFirst(".book-cover img")?.attr("abs:src")?.takeIf { it.isNotBlank() } ?: manga.thumbnail_url
+            thumbnailUrl = doc.selectFirst(".book-cover img")?.attr("abs:src")?.takeIf { it.isNotBlank() } ?: manga.thumbnailUrl
 
             val tags = doc.select("a[href^=/tag/]").map { it.attr("aria-label").ifBlank { it.text() } }.filter { it.isNotBlank() }.distinct()
             if (tags.isNotEmpty()) genre = tags.joinToString() else genre = manga.genre
 
             val metrics = doc.selectFirst("div[aria-label=\"Book metrics\"]")?.text().orEmpty()
             status = when {
-                metrics.contains("Completed", true) -> SManga.COMPLETED
-                metrics.contains("Ongoing", true) -> SManga.ONGOING
-                metrics.contains("Hiatus", true) -> SManga.ON_HIATUS
+                metrics.contains("Completed", true) -> SManga.Status.COMPLETED
+                metrics.contains("Ongoing", true) -> SManga.Status.ONGOING
+                metrics.contains("Hiatus", true) -> SManga.Status.ON_HIATUS
                 else -> manga.status
             }
 
@@ -161,7 +161,7 @@ abstract class Rechapters :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -199,8 +199,8 @@ abstract class Rechapters :
             SChapter.create().apply {
                 url = "/book/$slug/${chapter.chapterNanoId}"
                 name = chapter.title.stripChapterNumberPrefix()
-                chapter_number = chapter.orderNum?.toFloatOrNull() ?: -1f
-                date_upload = runCatching { Instant.parse(chapter.createdAt).toEpochMilli() }.getOrDefault(0L)
+                chapterNumber = chapter.orderNum?.toFloatOrNull() ?: -1f
+                dateUpload = runCatching { Instant.parse(chapter.createdAt).toEpochMilli() }.getOrDefault(0L)
             }
         }.reversed()
     }

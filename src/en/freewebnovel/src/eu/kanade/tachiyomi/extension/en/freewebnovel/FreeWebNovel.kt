@@ -1,12 +1,12 @@
 package eu.kanade.tachiyomi.novelextension.en.freewebnovel
 
 import eu.kanade.tachiyomi.multisrc.readnovelfull.ReadNovelFull
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.SlugPath
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -37,7 +37,7 @@ abstract class FreeWebNovel : ReadNovelFull() {
     override fun chapterListPageRequest(manga: SManga, page: Int): Request {
         val base = mangaPathTemplate.absolute(baseUrl, manga.url).trimEnd('/')
         val url = if (page <= 1) base else "$base?$pageParam=$page"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     // Real list is #idData; m-newest1/2 are the "latest chapters" widgets and must not be mixed in.
@@ -63,7 +63,7 @@ abstract class FreeWebNovel : ReadNovelFull() {
         }
         // Page 1 must not carry the param: the site 301s it away
         if (page > 1) url.addQueryParameter(pageParam, page.toString())
-        return GET(url.build(), headers)
+        return Request.Builder().url(url.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(
@@ -126,7 +126,7 @@ abstract class FreeWebNovel : ReadNovelFull() {
         val img = element.selectFirst(".pic img") ?: element.selectFirst("img")
         img?.let {
             val src = it.attr("abs:data-src").ifEmpty { it.attr("abs:src") }.ifEmpty { it.attr("src") }
-            if (src.isNotBlank()) manga.thumbnail_url = src
+            if (src.isNotBlank()) manga.thumbnailUrl = src
         }
 
         return manga
@@ -163,7 +163,7 @@ abstract class FreeWebNovel : ReadNovelFull() {
         }
 
         // Fallback status detection specific to FreeWebNovel
-        if (manga.status == SManga.UNKNOWN) {
+        if (manga.status == SManga.Status.UNKNOWN) {
             val statusText = listOf(
                 document.selectFirst(".status")?.text(),
                 document.selectFirst("p:contains(Status)")?.text(),
@@ -172,11 +172,11 @@ abstract class FreeWebNovel : ReadNovelFull() {
 
             if (statusText.isNotBlank()) {
                 manga.status = when {
-                    statusText.contains("ongoing", ignoreCase = true) -> SManga.ONGOING
-                    statusText.contains("completed", ignoreCase = true) -> SManga.COMPLETED
-                    statusText.contains("hiatus", ignoreCase = true) -> SManga.ON_HIATUS
-                    statusText.contains("dropped", ignoreCase = true) || statusText.contains("cancel", ignoreCase = true) -> SManga.CANCELLED
-                    else -> SManga.UNKNOWN
+                    statusText.contains("ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+                    statusText.contains("completed", ignoreCase = true) -> SManga.Status.COMPLETED
+                    statusText.contains("hiatus", ignoreCase = true) -> SManga.Status.ON_HIATUS
+                    statusText.contains("dropped", ignoreCase = true) || statusText.contains("cancel", ignoreCase = true) -> SManga.Status.CANCELLED
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         }

@@ -6,27 +6,27 @@ import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.RateLimited
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.lib.chapterutils.checkCloudflare
 import keiyoushi.lib.chapterutils.paginatedChapterList
 import keiyoushi.lib.chapterutils.shouldReturnExisting
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
@@ -255,16 +255,16 @@ abstract class NovelFire :
         return parseNovelList(doc)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = fetchNovelList(buildSearchRequest(page, "", getFilterList()))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchNovelList(buildSearchRequest(page, "", getFilterList()))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchNovelList(GET("$baseUrl/search-adv?ctgcon=and&totalchapter=0&ratcon=min&rating=0&status=-1&sort=date&tagcon=and&page=$page", headers))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchNovelList(Request.Builder().url("$baseUrl/search-adv?ctgcon=and&totalchapter=0&ratcon=min&rating=0&status=-1&sort=date&tagcon=and&page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build())
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = fetchNovelList(buildSearchRequest(page, query, filters))
 
     private suspend fun buildSearchRequest(page: Int, query: String, filters: FilterList): Request {
         // If there's a search query, use the simple search endpoint
         if (query.isNotEmpty()) {
-            return GET("$baseUrl/search?keyword=${java.net.URLEncoder.encode(query, "UTF-8")}&page=$page", headers)
+            return Request.Builder().url("$baseUrl/search?keyword=${java.net.URLEncoder.encode(query, "UTF-8")}&page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         // Use advanced search with filters
@@ -342,7 +342,7 @@ abstract class NovelFire :
             url.addQueryParameter("sort", "rank-top")
         }
 
-        return GET(url.build(), headers)
+        return Request.Builder().url(url.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun parseNovelList(doc: Document): MangasPage {
@@ -365,7 +365,7 @@ abstract class NovelFire :
                     this.title = title
                     this.url = mangaPath.slug(novelUrl.toNovelPath())
                     // Default cover fallback
-                    thumbnail_url = when {
+                    thumbnailUrl = when {
                         coverUrl.isNullOrEmpty() -> "$baseUrl/images/no-cover.jpg"
                         coverUrl.startsWith("http") -> coverUrl
                         coverUrl.startsWith("/") -> baseUrl + coverUrl
@@ -408,7 +408,7 @@ abstract class NovelFire :
         val coverElement = doc.selectFirst(".cover > img")
         val coverUrl = coverElement?.attr("src") ?: coverElement?.attr("data-src")
         // Default cover fallback
-        thumbnail_url = when {
+        thumbnailUrl = when {
             coverUrl.isNullOrEmpty() -> "$baseUrl/images/no-cover.jpg"
             coverUrl.startsWith("http") -> coverUrl
             coverUrl.startsWith("/") -> baseUrl + coverUrl
@@ -431,9 +431,9 @@ abstract class NovelFire :
         // Get status
         val statusText = doc.selectFirst(".header-stats .ongoing, .header-stats .completed")?.text()?.lowercase()
         status = when {
-            statusText?.contains("ongoing") == true -> SManga.ONGOING
-            statusText?.contains("completed") == true -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            statusText?.contains("ongoing") == true -> SManga.Status.ONGOING
+            statusText?.contains("completed") == true -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -453,7 +453,7 @@ abstract class NovelFire :
         @SerialName("created_at") val createdAt: String = "",
     )
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -530,7 +530,7 @@ abstract class NovelFire :
     }
 
     // Names no longer carry the number, so the default name-based sort cannot order them.
-    private fun sortByNumber(chapters: List<SChapter>): List<SChapter> = chapters.sortedBy { it.chapter_number.takeIf { n -> n >= 0f } ?: Float.MAX_VALUE }
+    private fun sortByNumber(chapters: List<SChapter>): List<SChapter> = chapters.sortedBy { it.chapterNumber.takeIf { n -> n >= 0f } ?: Float.MAX_VALUE }
 
     // Chapter urls are /<novel>/chapter-<n> for n in 1..total, so the list can be built without
     // paging through the site; only already-stored chapters keep their real titles.
@@ -541,7 +541,7 @@ abstract class NovelFire :
             existingByUrl[url] ?: SChapter.create().apply {
                 this.url = url
                 name = ""
-                chapter_number = n.toFloat()
+                chapterNumber = n.toFloat()
             }
         }
     }
@@ -616,13 +616,13 @@ abstract class NovelFire :
         // Format: /novel/novel-name/chapter-number
         return ajaxResponse.data.mapIndexed { index, chapter ->
             SChapter.create().apply {
-                chapter_number = chapter.nSort.toFloat()
+                chapterNumber = chapter.nSort.toFloat()
                 setNameWithoutNumber(chapter.title)
                 // Use chapter-number format as slug often leads to 404s
                 url = compactChapterPath("/$novelPath/chapter-${chapter.nSort}")
-                date_upload = 0L
+                dateUpload = 0L
             }
-        }.sortedBy { it.chapter_number } // Sort chapters by number ascending
+        }.sortedBy { it.chapterNumber } // Sort chapters by number ascending
     }
 
     /** Fetches and parses a single chapter-list page. Returns chapters (unsorted) and whether a next page exists. */
@@ -660,10 +660,10 @@ abstract class NovelFire :
             )
             chapterUrl.takeIf { it.isNotEmpty() }?.let {
                 SChapter.create().apply {
-                    chapterNo?.let { no -> CHAPTER_NO_REGEX.find(no)?.value?.toFloatOrNull() }?.let { n -> chapter_number = n }
+                    chapterNo?.let { no -> CHAPTER_NO_REGEX.find(no)?.value?.toFloatOrNull() }?.let { n -> chapterNumber = n }
                     setNameWithoutNumber(chapterName)
                     url = compactChapterPath(it.toNovelPath())
-                    date_upload = chapterDate
+                    dateUpload = chapterDate
                 }
             }
         }

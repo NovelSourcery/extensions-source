@@ -3,22 +3,22 @@ package eu.kanade.tachiyomi.novelextension.en.penguinsquad
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.serialization.SerialName
@@ -60,16 +60,16 @@ abstract class PenguinSquad :
 
     // ---- Browse ----
 
-    protected open fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/novels", headers)
+    protected open fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/novels").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         return MangasPage(client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT).asJsoup().parseNovelCards(), false)
     }
 
-    protected open fun buildLatestUpdatesRequest(page: Int): Request = GET(baseUrl, headers)
+    protected open fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url(baseUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         val doc = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT).asJsoup()
         val newlyAdded = doc.select("section")
@@ -97,7 +97,7 @@ abstract class PenguinSquad :
                 fragment(query)
             }
         }.build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -114,15 +114,15 @@ abstract class PenguinSquad :
             SManga.create().apply {
                 url = mangaPathTemplate.slug(card.attr("href"))
                 title = card.selectFirst("h3")!!.text()
-                thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = card.selectFirst("img")?.absUrl("src")
             }
         }
 
     // ---- Details ----
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -142,7 +142,7 @@ abstract class PenguinSquad :
     private fun parseMangaDetails(doc: org.jsoup.nodes.Document, response: Response): SManga = SManga.create().apply {
         url = mangaPathTemplate.slug("/novels/${response.request.url.pathSegments.last()}")
         title = doc.selectFirst("h1")?.text().orEmpty()
-        thumbnail_url = doc.selectFirst("img[src*=/covers/]")?.absUrl("src")
+        thumbnailUrl = doc.selectFirst("img[src*=/covers/]")?.absUrl("src")
         description = doc.selectFirst("p[class*=line-clamp-3]")?.text()
         genre = doc.select("span[data-slot=badge][data-variant=outline]")
             .eachText()
@@ -158,11 +158,11 @@ abstract class PenguinSquad :
                 .firstOrNull { it.lowercase() in STATUS_VALUES }
                 ?.lowercase()
         ) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -208,11 +208,11 @@ abstract class PenguinSquad :
                         if (chapter.premium) append("🔒 ")
                         append(chapter.title)
                     }
-                    chapter_number = chapter.chapterNumber
-                    date_upload = parseDate(chapter.publishedAt)
+                    chapterNumber = chapter.chapterNumber
+                    dateUpload = parseDate(chapter.publishedAt)
                 }
             }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
     private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)

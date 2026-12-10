@@ -3,22 +3,22 @@ package eu.kanade.tachiyomi.novelextension.en.readnovelmtl
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
 import kotlinx.serialization.Serializable
@@ -55,18 +55,18 @@ abstract class ReadNovelMtl :
 
     // ======================== Popular ========================
 
-    protected open fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/ranking/all-time${if (page > 1) "?page=$page" else ""}", headers)
+    protected open fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/ranking/all-time${if (page > 1) "?page=$page" else ""}").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val document = client.get(request.url, request.headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelList(document)
     }
     // ======================== Latest ========================
 
-    protected open fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/novel${if (page > 1) "?page=$page" else ""}", headers)
+    protected open fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/novel${if (page > 1) "?page=$page" else ""}").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         val document = client.get(request.url, request.headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelList(document)
@@ -104,7 +104,7 @@ abstract class ReadNovelMtl :
 
         if (!categorySlug.isNullOrEmpty()) {
             val url = "$baseUrl/category/$categorySlug${if (page > 1) "?page=$page" else ""}"
-            return GET(url, headers)
+            return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         if (!rankingType.isNullOrEmpty()) {
@@ -115,13 +115,13 @@ abstract class ReadNovelMtl :
             if (params.isNotEmpty()) {
                 url += "?" + params.joinToString("&")
             }
-            return GET(url, headers)
+            return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         // Otherwise use search by author or just browse latest
         if (query.isNotBlank()) {
             val url = "$baseUrl/novel?author=${java.net.URLEncoder.encode(query, "UTF-8")}${if (page > 1) "&page=$page" else ""}"
-            return GET(url, headers)
+            return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         // Default to latest
@@ -135,9 +135,9 @@ abstract class ReadNovelMtl :
     }
     // ======================== Details + Chapters ========================
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -161,11 +161,11 @@ abstract class ReadNovelMtl :
                 return SManga.create().apply {
                     url = mangaPath.slug(requestPath)
                     title = schema.name
-                    thumbnail_url = schema.image?.firstOrNull()
+                    thumbnailUrl = schema.image?.firstOrNull()
                     author = schema.author
                     description = schema.description
                     genre = schema.genre?.joinToString()
-                    status = SManga.UNKNOWN
+                    status = SManga.Status.UNKNOWN
                 }
             } catch (_: Exception) {}
         }
@@ -177,7 +177,7 @@ abstract class ReadNovelMtl :
                 ?: document.selectFirst("meta[property=og:title]")?.attr("content")
                 ?: ""
 
-            thumbnail_url = document.selectFirst(".position-relative img")?.absUrl("src")
+            thumbnailUrl = document.selectFirst(".position-relative img")?.absUrl("src")
 
             author = document.selectFirst("a[href*=author=]")?.text()
 
@@ -188,10 +188,10 @@ abstract class ReadNovelMtl :
             val statusText = document.select(".d-flex.align-items-center.gap-2").find { it.selectFirst("i.fa-info-circle") != null }?.selectFirst("span")?.text()?.lowercase() ?: ""
 
             status = when {
-                statusText.contains("ongoing") -> SManga.ONGOING
-                statusText.contains("completed") -> SManga.COMPLETED
-                statusText.contains("hiatus") -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                statusText.contains("ongoing") -> SManga.Status.ONGOING
+                statusText.contains("completed") -> SManga.Status.COMPLETED
+                statusText.contains("hiatus") -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -211,7 +211,7 @@ abstract class ReadNovelMtl :
                         name = link.text()
 
                         val dateText = row.selectFirst("span.text-muted")?.text() ?: ""
-                        date_upload = parseDateString(dateText)
+                        dateUpload = parseDateString(dateText)
                     },
                 )
             }
@@ -320,16 +320,16 @@ abstract class ReadNovelMtl :
                 val href = titleElement.attr("href")
                 url = mangaPath.slug(extractUrlPath(href))
                 title = titleElement.text()
-                thumbnail_url = item.selectFirst("img[src*=cover]")?.absUrl("src")
+                thumbnailUrl = item.selectFirst("img[src*=cover]")?.absUrl("src")
 
                 author = item.selectFirst("a[href*=author=]")?.text()
 
                 val statusText = item.selectFirst(".fa-info-circle")?.parent()?.text()?.lowercase() ?: ""
                 status = when {
-                    statusText.contains("ongoing") -> SManga.ONGOING
-                    statusText.contains("completed") -> SManga.COMPLETED
-                    statusText.contains("hiatus") -> SManga.ON_HIATUS
-                    else -> SManga.UNKNOWN
+                    statusText.contains("ongoing") -> SManga.Status.ONGOING
+                    statusText.contains("completed") -> SManga.Status.COMPLETED
+                    statusText.contains("hiatus") -> SManga.Status.ON_HIATUS
+                    else -> SManga.Status.UNKNOWN
                 }
 
                 genre = item.select("a.badge").map { it.text() }.joinToString()
@@ -361,7 +361,7 @@ abstract class ReadNovelMtl :
         }
 
         try {
-            val response = client.newCall(GET("$baseUrl/category", headers)).execute()
+            val response = client.newCall(Request.Builder().url("$baseUrl/category").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
             val document = response.asJsoup()
 
             val categories = mutableListOf<Pair<String, String>>()

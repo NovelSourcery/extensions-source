@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.en.novelarchive
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
@@ -58,12 +58,12 @@ abstract class NovelArchive :
         return url.build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val result = client.get(buildListUrl(page, "popular", "", FilterList()), headers, Fetch.XHR).parseAs<NovelListResponse>()
         return MangasPage(result.novels.map { it.toSManga() }, result.pagination.hasNext)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val result = client.get(buildListUrl(page, "recent", "", FilterList()), headers, Fetch.XHR).parseAs<NovelListResponse>()
         return MangasPage(result.novels.map { it.toSManga() }, result.pagination.hasNext)
     }
@@ -92,7 +92,7 @@ abstract class NovelArchive :
         title = this@toSManga.title
         url = id
         author = this@toSManga.author
-        thumbnail_url = absoluteCover(coverUrl)
+        thumbnailUrl = absoluteCover(coverUrl)
         genre = cleanGenres(genres)
     }
 
@@ -113,12 +113,12 @@ abstract class NovelArchive :
         title = this@toSManga.title
         url = id
         author = this@toSManga.author
-        thumbnail_url = absoluteCover(coverUrl)
+        thumbnailUrl = absoluteCover(coverUrl)
         genre = cleanGenres(genres)
         status = when {
-            releaseStatus?.contains("complete", ignoreCase = true) == true -> SManga.COMPLETED
-            ongoing.equals("ongoing", ignoreCase = true) -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            releaseStatus?.contains("complete", ignoreCase = true) == true -> SManga.Status.COMPLETED
+            ongoing.equals("ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             rating?.takeIf { it > 0 }?.let {
@@ -138,7 +138,7 @@ abstract class NovelArchive :
 
     private fun buildMangaDetailsUrl(manga: SManga): String = "$baseUrl/api/novels/${manga.slug()}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -156,7 +156,7 @@ abstract class NovelArchive :
                 SChapter.create().apply {
                     name = chapterName
                     url = "$novelId/$number"
-                    chapter_number = number.toFloat()
+                    chapterNumber = number.toFloat()
                 }
             }.reversed()
         } else {

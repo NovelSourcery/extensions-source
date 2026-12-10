@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.novelping
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstance
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -52,7 +52,7 @@ abstract class NovelPing :
             if (sort != null) addQueryParameter("sort", sort)
             if (page > 1) addQueryParameter("page", page.toString())
         }.build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun buildBrowseRequest(page: Int, sort: String?): Request {
@@ -61,15 +61,15 @@ abstract class NovelPing :
             addQueryParameter("page", page.toString())
             if (sort != null) addQueryParameter("sort", sort)
         }.build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildListingRequest(page, sort = null)
         return parseBrowse(client.get(request.url, request.headers, Fetch.DOCUMENT))
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildListingRequest(page, sort = "LASTEST")
         return parseBrowse(client.get(request.url, request.headers, Fetch.DOCUMENT))
     }
@@ -136,7 +136,7 @@ abstract class NovelPing :
             SManga.create().apply {
                 url = slug
                 title = link.text().trim()
-                thumbnail_url = row.selectFirst("img[src]")?.attr("abs:src")
+                thumbnailUrl = row.selectFirst("img[src]")?.attr("abs:src")
                 author = row.selectFirst(".author")?.ownText()?.trim()?.takeIf { it.isNotEmpty() }
             }
         }.filter { it.title.isNotBlank() }
@@ -148,7 +148,7 @@ abstract class NovelPing :
     // Details
     // ---------------------------------------------------------------------
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(novelPath.absolute(baseUrl, mangaSlug(manga.url)), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(novelPath.absolute(baseUrl, mangaSlug(manga.url))).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override fun getMangaUrl(manga: SManga): String = novelPath.absolute(baseUrl, mangaSlug(manga.url))
 
@@ -161,7 +161,7 @@ abstract class NovelPing :
         return parseMangaDetails(res.asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -188,7 +188,7 @@ abstract class NovelPing :
                     val renamed = SManga.create().apply {
                         url = finalSlug
                         title = manga.title
-                        thumbnail_url = manga.thumbnail_url
+                        thumbnailUrl = manga.thumbnailUrl
                         author = manga.author
                         artist = manga.artist
                         description = manga.description
@@ -210,7 +210,7 @@ abstract class NovelPing :
             ?: main.selectFirst(".info-holder .title")?.text()?.trim()
             ?: ""
 
-        thumbnail_url = main.selectFirst("meta[itemprop=image]")?.attr("content")
+        thumbnailUrl = main.selectFirst("meta[itemprop=image]")?.attr("content")
             ?.takeIf { it.isNotBlank() }
             ?: main.selectFirst("img.novel-cover-loading")?.attr("abs:src")
 
@@ -235,11 +235,11 @@ abstract class NovelPing :
                 .firstOrNull { it.selectFirst("h3")?.text()?.startsWith("Status", ignoreCase = true) == true }
                 ?.selectFirst("a")?.text()?.trim()?.lowercase()
         ) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled", "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled", "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         description = buildDescription(main)
@@ -305,7 +305,7 @@ abstract class NovelPing :
             SChapter.create().apply {
                 this.url = url
                 this.name = name
-                chapter_number = CHAPTER_NUM.find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+                chapterNumber = CHAPTER_NUM.find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
             }
         }.reversed()
     }

@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.novelextension.en.wuxiaworldsite
 
 import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -59,7 +59,7 @@ abstract class WuxiaWorldSite : MadaraNovel() {
             url.toString()
         }
 
-        return GET(finalUrl, headers)
+        return Request.Builder().url(finalUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(

@@ -8,7 +8,6 @@ keiyoushi {
     name = "Chikari"
     versionCode = 3
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://chikari.moe"

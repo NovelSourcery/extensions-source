@@ -3,17 +3,17 @@ package eu.kanade.tachiyomi.novelextension.en.novelsonline
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
 import okhttp3.HttpUrl
@@ -28,13 +28,13 @@ abstract class NovelsOnline :
 
     override val supportsLatest = false
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseNovelList(client.get("$baseUrl/top-novel/$page", headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseNovelList(client.get("$baseUrl/top-novel/$page", headers, Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val form = buildSearchForm(query, filters)
-        if (form == null) return getPopularManga(page)
+        if (form == null) return getPopularMangaList(page)
         if (page > 1) return MangasPage(emptyList(), false)
         return parseNovelList(client.post("$baseUrl/detailed-search", headers, Fetch.DOCUMENT, form))
     }
@@ -69,7 +69,7 @@ abstract class NovelsOnline :
                 SManga.create().apply {
                     title = element.selectFirst("h2")?.text() ?: return@mapNotNull null
                     this.url = url
-                    thumbnail_url = cover?.let { if (it.startsWith("http")) it else "$baseUrl/${it.trimStart('/')}" }
+                    thumbnailUrl = cover?.let { if (it.startsWith("http")) it else "$baseUrl/${it.trimStart('/')}" }
                 }
             } catch (e: Exception) {
                 null
@@ -110,7 +110,7 @@ abstract class NovelsOnline :
         return parseMangaDetails(response.asJsoup()).apply { this.url = path }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -125,7 +125,7 @@ abstract class NovelsOnline :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1")?.text() ?: ""
-        thumbnail_url = doc.selectFirst(".novel-cover a > img")?.attr("src")
+        thumbnailUrl = doc.selectFirst(".novel-cover a > img")?.attr("src")
 
         doc.select(".novel-detail-item").forEach { item ->
             val label = item.selectFirst("h6")?.text().orEmpty()
@@ -136,10 +136,10 @@ abstract class NovelsOnline :
                 "Genre" -> genre = body.select("li").joinToString { it.text() }
                 "Author(s)" -> author = body.select("li").joinToString { it.text() }
                 "Status" -> status = when {
-                    body.text().contains("Ongoing", ignoreCase = true) -> SManga.ONGOING
-                    body.text().contains("Completed", ignoreCase = true) -> SManga.COMPLETED
-                    body.text().contains("Hiatus", ignoreCase = true) -> SManga.ON_HIATUS
-                    else -> SManga.UNKNOWN
+                    body.text().contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+                    body.text().contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
+                    body.text().contains("Hiatus", ignoreCase = true) -> SManga.Status.ON_HIATUS
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         }
@@ -153,7 +153,7 @@ abstract class NovelsOnline :
             SChapter.create().apply {
                 name = link.text()
                 url = href.toPath()
-                chapter_number = (index + 1).toFloat()
+                chapterNumber = (index + 1).toFloat()
             }
         }.reversed()
     }

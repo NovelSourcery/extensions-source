@@ -3,23 +3,22 @@ package eu.kanade.tachiyomi.multisrc.readnovelfull
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.lib.chapterutils.paginatedChapterList
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.setAltTitles
 import kotlinx.serialization.json.JsonElement
@@ -137,15 +136,15 @@ abstract class ReadNovelFull :
     protected open fun buildPopularMangaRequest(page: Int): Request = if (pageAsPath && page > 1) {
         // If this specific page path is listed in `noPages`, fall back to query parameter pagination
         if (noPages.any { it.trim().trimStart('/') == popularPage.trim().trimStart('/') }) {
-            GET("$baseUrl/$popularPage?$pageParam=$page", headers)
+            Request.Builder().url("$baseUrl/$popularPage?$pageParam=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         } else {
-            GET("$baseUrl/$popularPage/$page", headers)
+            Request.Builder().url("$baseUrl/$popularPage/$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
     } else {
-        GET("$baseUrl/$popularPage?$pageParam=$page", headers)
+        Request.Builder().url("$baseUrl/$popularPage?$pageParam=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = mangaListParse(client.newCall(buildPopularMangaRequest(page)).execute(), popularMangaSelector(), popularMangaNextPageSelector(), ::popularMangaFromElement)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = mangaListParse(client.newCall(buildPopularMangaRequest(page)).execute(), popularMangaSelector(), popularMangaNextPageSelector(), ::popularMangaFromElement)
 
     protected fun mangaListParse(
         response: Response,
@@ -197,7 +196,7 @@ abstract class ReadNovelFull :
 
         // Try multiple image selectors for different site structures
         // Use abs:src and abs:data-src to handle relative URLs
-        thumbnail_url = element.selectFirst("img")?.let { img ->
+        thumbnailUrl = element.selectFirst("img")?.let { img ->
             img.attr("abs:data-src").ifEmpty { img.attr("abs:src") }
         } ?: element.selectFirst("div.pic img, div.s1 img")?.let { img ->
             img.attr("abs:data-src").ifEmpty { img.attr("abs:src") }
@@ -210,15 +209,15 @@ abstract class ReadNovelFull :
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request = if (pageAsPath && page > 1) {
         if (noPages.any { it.trim().trimStart('/') == latestPage.trim().trimStart('/') }) {
-            GET("$baseUrl/$latestPage?$pageParam=$page", headers)
+            Request.Builder().url("$baseUrl/$latestPage?$pageParam=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         } else {
-            GET("$baseUrl/$latestPage/$page", headers)
+            Request.Builder().url("$baseUrl/$latestPage/$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
     } else {
-        GET("$baseUrl/$latestPage?$pageParam=$page", headers)
+        Request.Builder().url("$baseUrl/$latestPage?$pageParam=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = mangaListParse(client.newCall(buildLatestUpdatesRequest(page)).execute(), latestUpdatesSelector(), latestUpdatesNextPageSelector(), ::latestUpdatesFromElement)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = mangaListParse(client.newCall(buildLatestUpdatesRequest(page)).execute(), latestUpdatesSelector(), latestUpdatesNextPageSelector(), ::latestUpdatesFromElement)
 
     protected open fun latestUpdatesSelector() = popularMangaSelector() + ", ul.ul-list2 li"
 
@@ -233,7 +232,7 @@ abstract class ReadNovelFull :
                     title = link.attr("title").ifEmpty { link.text() }.ifBlank { "Unknown Title" }
                     setSlugUrl(link.attr("abs:href"))
                 }
-                thumbnail_url = element.selectFirst("div.pic img")?.let { img ->
+                thumbnailUrl = element.selectFirst("div.pic img")?.let { img ->
                     img.attr("abs:data-src").ifEmpty { img.attr("abs:src") }
                 }
             }
@@ -283,7 +282,7 @@ abstract class ReadNovelFull :
                 val pathUrl = "$baseUrl/$basePath/$page"
                 val builder = pathUrl.toHttpUrl().newBuilder()
                 if (selectedStatus != "all") builder.addQueryParameter("status", selectedStatus)
-                return GET(builder.build(), headers)
+                return Request.Builder().url(builder.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
             }
 
             val routeUrl = "$baseUrl/$basePath".toHttpUrl().newBuilder().apply {
@@ -294,7 +293,7 @@ abstract class ReadNovelFull :
                 if (!pageAsPath || page > 1) addQueryParameter(pageParam, page.toString())
             }
 
-            return GET(routeUrl.build(), headers)
+            return Request.Builder().url(routeUrl.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         if (selectedType != "all" && selectedType.contains('/')) {
@@ -306,7 +305,7 @@ abstract class ReadNovelFull :
                 if (query.isNotEmpty()) builder.addQueryParameter(searchKey, query)
                 selectedGenres.forEach { builder.addQueryParameter(genreParam, it) }
                 if (selectedStatus != "all") builder.addQueryParameter("status", selectedStatus)
-                return GET(builder.build(), headers)
+                return Request.Builder().url(builder.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
             }
 
             val typePathUrl = "$baseUrl/$selectedTypePath".toHttpUrl().newBuilder()
@@ -318,7 +317,7 @@ abstract class ReadNovelFull :
                 typePathUrl.addQueryParameter("status", selectedStatus)
             }
             if (!pageAsPath || page > 1) typePathUrl.addQueryParameter(pageParam, page.toString())
-            return GET(typePathUrl.build(), headers)
+            return Request.Builder().url(typePathUrl.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         // Build URL with filters
@@ -366,9 +365,9 @@ abstract class ReadNovelFull :
                 .add(searchKey, query)
                 .add(pageParam, page.toString()) // Add page to POST body for pagination
                 .build()
-            POST(url, headers, body)
+            Request.Builder().url(url).headers(headers).post(body).build()
         } else {
-            GET(url, headers)
+            Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
     }
 
@@ -385,7 +384,7 @@ abstract class ReadNovelFull :
     protected open fun mangaDetailsParse(document: Document): SManga = SManga.create().apply {
         title = ""
         document.selectFirst("div.books, div.book, div.m-imgtxt, div.m-book1")?.let { info ->
-            thumbnail_url = info.selectFirst("div.pic img, img")?.let {
+            thumbnailUrl = info.selectFirst("div.pic img, img")?.let {
                 it.attr("abs:data-src").ifEmpty { it.attr("abs:src") }
             }
             title = info.selectFirst("h3.title, h1.tit, img")?.let {
@@ -463,7 +462,7 @@ abstract class ReadNovelFull :
         }
 
         // Fallback: some sites may expose status in other selectors or meta tags
-        if (status == SManga.UNKNOWN) {
+        if (status == SManga.Status.UNKNOWN) {
             val statusCandidates = listOf(
                 document.selectFirst(".status, span.status, li.status, p.status")?.text(),
                 document.selectFirst("meta[property=\"og:novel:status\"]")?.attr("content"),
@@ -616,13 +615,13 @@ abstract class ReadNovelFull :
         }
     }
 
-    private fun parseStatus(status: String): Int = when {
-        status.contains("Ongoing", ignoreCase = true) -> SManga.ONGOING
-        status.contains("Completed", ignoreCase = true) -> SManga.COMPLETED
-        status.contains("Hiatus", ignoreCase = true) -> SManga.ON_HIATUS
-        status.contains("Dropped", ignoreCase = true) -> SManga.CANCELLED
-        status.contains("Cancelled", ignoreCase = true) -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+    private fun parseStatus(status: String): SManga.Status = when {
+        status.contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+        status.contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
+        status.contains("Hiatus", ignoreCase = true) -> SManga.Status.ON_HIATUS
+        status.contains("Dropped", ignoreCase = true) -> SManga.Status.CANCELLED
+        status.contains("Cancelled", ignoreCase = true) -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 
     // ======================== Chapters ========================
@@ -641,7 +640,7 @@ abstract class ReadNovelFull :
     protected open fun chapterListPageRequest(manga: SManga, page: Int): Request {
         val path = mangaPathTemplate.absolute(baseUrl, manga.url).trimEnd('/')
         val url = if (page <= 1) path else "$path/$page"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     protected open fun chapterPageSelector(): String = "#idData li a, div.m-newest2 ul.ul-list5 li a"
@@ -656,7 +655,7 @@ abstract class ReadNovelFull :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -693,12 +692,12 @@ abstract class ReadNovelFull :
         )
         // Number each chapter from its own sequence number and present newest-first, independent of
         // the order pages arrive in (which varies by site and across the incremental merge).
-        chapters.forEach { it.chapter_number = chapterSequenceNumber(it) }
-        return chapters.sortedByDescending { it.chapter_number }
+        chapters.forEach { it.chapterNumber = chapterSequenceNumber(it) }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     private fun fetchNovelPage(manga: SManga): Response {
-        val response = client.newCall(GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)).execute()
+        val response = client.newCall(Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         if (!response.isSuccessful) {
             response.close()
             throw HttpException(response.code)
@@ -737,7 +736,7 @@ abstract class ReadNovelFull :
             SChapter.create().apply {
                 url = chapterUrlFromNumber(manga, number) ?: return null
                 name = "Chapter $number"
-                chapter_number = number.toFloat()
+                chapterNumber = number.toFloat()
             }
         }
     }
@@ -753,7 +752,7 @@ abstract class ReadNovelFull :
 
             if (novelId != null && chapterListing != null) {
                 val ajaxUrl = "$baseUrl/$chapterListing?$chapterParam=$novelId"
-                val ajaxResponse = client.newCall(GET(ajaxUrl, headers)).execute()
+                val ajaxResponse = client.newCall(Request.Builder().url(ajaxUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
                 if (!ajaxResponse.isSuccessful && ajaxResponse.code != 404) {
                     ajaxResponse.close()
                     throw HttpException(ajaxResponse.code)
@@ -777,7 +776,7 @@ abstract class ReadNovelFull :
                         } else {
                             element.attr("title").ifEmpty { element.text() }
                         }
-                        chapter_number = (index + 1).toFloat()
+                        chapterNumber = (index + 1).toFloat()
                     }
                 }
 
@@ -796,7 +795,7 @@ abstract class ReadNovelFull :
             SChapter.create().apply {
                 setUrlWithoutDomain(chapterUrl)
                 name = element.attr("title").ifEmpty { element.text() }
-                chapter_number = (index + 1).toFloat()
+                chapterNumber = (index + 1).toFloat()
             }
         }.reversed()
     }
@@ -804,7 +803,7 @@ abstract class ReadNovelFull :
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga {
-        val doc = client.newCall(GET(url, headers)).execute().asJsoup()
+        val doc = client.newCall(Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().asJsoup()
         return mangaDetailsParse(doc).apply { this.url = mangaPathTemplate.slug(url.encodedPath) }
     }
 
@@ -818,7 +817,7 @@ abstract class ReadNovelFull :
 
     override suspend fun fetchPageText(page: Page): String {
         val pageUrl = if (page.url.startsWith("http")) page.url else baseUrl + page.url
-        val response = client.newCall(GET(pageUrl, headers)).execute()
+        val response = client.newCall(Request.Builder().url(pageUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val document = response.asJsoup()
 
         // Try multiple selectors for chapter content

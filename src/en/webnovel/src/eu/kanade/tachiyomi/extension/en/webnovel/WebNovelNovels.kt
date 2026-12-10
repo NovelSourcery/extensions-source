@@ -9,17 +9,17 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferences
 import kotlinx.coroutines.async
@@ -51,7 +51,7 @@ abstract class WebNovelNovels :
         .set("User-Agent", userAgent)
 
     // Popular
-    override suspend fun getPopularManga(page: Int): MangasPage = parsePopularOrLatest(client.get("$baseUrl/stories/novel?orderBy=1&pageIndex=$page", headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parsePopularOrLatest(client.get("$baseUrl/stories/novel?orderBy=1&pageIndex=$page", headers, Fetch.DOCUMENT))
 
     private fun parsePopularOrLatest(response: Response): MangasPage {
         val document = response.asJsoup()
@@ -81,7 +81,7 @@ abstract class WebNovelNovels :
                     SManga.create().apply {
                         this.title = title
                         setSlugUrl(href.replace("m.webnovel.com", "www.webnovel.com"))
-                        thumbnail_url = if (imgSrc.isNotEmpty()) {
+                        thumbnailUrl = if (imgSrc.isNotEmpty()) {
                             if (imgSrc.startsWith("http")) imgSrc else "https:$imgSrc"
                         } else {
                             null
@@ -101,7 +101,7 @@ abstract class WebNovelNovels :
                     SManga.create().apply {
                         title = thumb.attr("title").ifEmpty { img.attr("alt") }
                         setSlugUrl(thumb.attr("href"))
-                        thumbnail_url = img.attr("data-original").let { src ->
+                        thumbnailUrl = img.attr("data-original").let { src ->
                             if (src.isNotEmpty()) "https:$src" else "https:" + img.attr("src")
                         }
                     },
@@ -121,7 +121,7 @@ abstract class WebNovelNovels :
     }
 
     // Latest
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parsePopularOrLatest(client.get("$baseUrl/stories/novel?orderBy=5&pageIndex=$page", headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parsePopularOrLatest(client.get("$baseUrl/stories/novel?orderBy=5&pageIndex=$page", headers, Fetch.DOCUMENT))
 
     // Search
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -247,7 +247,7 @@ abstract class WebNovelNovels :
                     SManga.create().apply {
                         this.title = title
                         setSlugUrl(href.replace("m.webnovel.com", "www.webnovel.com"))
-                        thumbnail_url = if (imgSrc.isNotEmpty()) {
+                        thumbnailUrl = if (imgSrc.isNotEmpty()) {
                             if (imgSrc.startsWith("http")) imgSrc else "https:$imgSrc"
                         } else {
                             null
@@ -271,7 +271,7 @@ abstract class WebNovelNovels :
                         title = thumb.attr("title").ifEmpty { img.attr("alt") }
                         setSlugUrl(thumb.attr("href"))
                         val imgSrc = if (isSearch) img.attr("src") else img.attr("data-original").ifEmpty { img.attr("src") }
-                        thumbnail_url = if (imgSrc.startsWith("http")) imgSrc else "https:$imgSrc"
+                        thumbnailUrl = if (imgSrc.startsWith("http")) imgSrc else "https:$imgSrc"
                     },
                 )
             }
@@ -285,7 +285,7 @@ abstract class WebNovelNovels :
         val document = response.asJsoup()
         return SManga.create().apply {
             title = document.selectFirst(".g_thumb > img")?.attr("alt") ?: "No Title"
-            thumbnail_url = "https:" + document.selectFirst(".g_thumb > img")?.attr("src")
+            thumbnailUrl = "https:" + document.selectFirst(".g_thumb > img")?.attr("src")
             val synopsisEl = document.selectFirst(".j_synopsis")
             val synopsisText = synopsisEl?.select("p")?.map { p ->
                 val raw = p.html()
@@ -311,9 +311,9 @@ abstract class WebNovelNovels :
                 document.select(".det-hd-detail > .det-hd-tag").attr("title")
             }
             status = when (document.select(".det-hd-detail svg").firstOrNull { it.attr("title") == "Status" }?.nextElementSibling()?.text()) {
-                "Completed" -> SManga.COMPLETED
-                "Ongoing" -> SManga.ONGOING
-                else -> SManga.UNKNOWN
+                "Completed" -> SManga.Status.COMPLETED
+                "Ongoing" -> SManga.Status.ONGOING
+                else -> SManga.Status.UNKNOWN
             }
 
             val extras = mutableListOf<String>()
@@ -349,7 +349,7 @@ abstract class WebNovelNovels :
     }
 
     // Chapters
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -390,7 +390,7 @@ abstract class WebNovelNovels :
                 val chapter = SChapter.create().apply {
                     name = if (isLocked) "$volumeName: $chapterName 🔒" else "$volumeName: $chapterName"
                     setUrlWithoutDomain(a.attr("abs:href"))
-                    chapter_number = (chapters.size + 1).toFloat()
+                    chapterNumber = (chapters.size + 1).toFloat()
                 }
                 chapters.add(chapter)
             }
@@ -398,7 +398,7 @@ abstract class WebNovelNovels :
 
         return chapters.asReversed().mapIndexed { index, chapter ->
             chapter.apply {
-                chapter_number = (chapters.size - index).toFloat()
+                chapterNumber = (chapters.size - index).toFloat()
             }
         }
     }

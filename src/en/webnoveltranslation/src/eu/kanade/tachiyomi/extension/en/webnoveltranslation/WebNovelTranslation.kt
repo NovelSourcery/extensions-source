@@ -4,15 +4,15 @@ import android.content.SharedPreferences
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
@@ -56,14 +56,14 @@ abstract class WebNovelTranslation :
 
     private fun popularMangaUrl(page: Int): String = "$baseUrl/api/novels?page=1"
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val novels = client.get(popularMangaUrl(page), headers, Fetch.XHR).parseNovelsArray()
         cacheGenres(novels)
         val mangas = novels.map { it.toSManga() }
         return MangasPage(mangas, hasNextPage = false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     // Search
 
@@ -94,7 +94,7 @@ abstract class WebNovelTranslation :
 
     // Details + Chapters
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -152,8 +152,8 @@ abstract class WebNovelTranslation :
                 // Content path consumed by fetchPageText: /api/chapter-content/<novelId>/<file>.
                 // Stored slashless to match the path shape older library entries used.
                 url = "$novelId/$file"
-                chapter_number = obj["number"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: -1f
-                date_upload = parseDate(obj["date"]?.jsonPrimitive?.contentOrNull)
+                chapterNumber = obj["number"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: -1f
+                dateUpload = parseDate(obj["date"]?.jsonPrimitive?.contentOrNull)
             }
         }.reversed()
     }
@@ -239,15 +239,15 @@ abstract class WebNovelTranslation :
         title = this@toSManga.title
         // Slashless to match the path shape older library entries were saved with.
         url = this@toSManga.id
-        thumbnail_url = cover?.let { if (it.startsWith("http")) it else "$baseUrl/${it.trimStart('/')}" }
+        thumbnailUrl = cover?.let { if (it.startsWith("http")) it else "$baseUrl/${it.trimStart('/')}" }
         author = this@toSManga.author
         description = this@toSManga.description
         genre = genres.joinToString()
         status = when {
-            statuses.any { it.equals("Completed", true) } -> SManga.COMPLETED
-            statuses.any { it.equals("Ongoing", true) } -> SManga.ONGOING
-            statuses.any { it.equals("On-Break", true) || it.equals("Hiatus", true) } -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            statuses.any { it.equals("Completed", true) } -> SManga.Status.COMPLETED
+            statuses.any { it.equals("Ongoing", true) } -> SManga.Status.ONGOING
+            statuses.any { it.equals("On-Break", true) || it.equals("Hiatus", true) } -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 

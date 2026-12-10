@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.novelextension.en.novelfull
 
 import eu.kanade.tachiyomi.multisrc.readnovelfull.ReadNovelFull
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Request
 
@@ -14,7 +14,7 @@ abstract class NovelFull : ReadNovelFull() {
     override val searchPage = "search"
     override val chapterListing = "ajax-chapter-option"
 
-    override fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/most-popular?page=$page", headers)
+    override fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/most-popular?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     // ======================== Filters ========================
 
     override fun getFilterList(data: JsonElement?) = FilterList(
@@ -49,7 +49,7 @@ abstract class NovelFull : ReadNovelFull() {
 
     override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         if (query.isNotBlank()) {
-            return GET("$baseUrl/search?keyword=$query&page=$page", headers)
+            return Request.Builder().url("$baseUrl/search?keyword=$query&page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         var typePath = ""
@@ -65,9 +65,9 @@ abstract class NovelFull : ReadNovelFull() {
 
         // Genre takes priority over type
         return if (genrePath.isNotEmpty()) {
-            GET("$baseUrl/$genrePath?page=$page", headers)
+            Request.Builder().url("$baseUrl/$genrePath?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         } else {
-            GET("$baseUrl/$typePath?page=$page", headers)
+            Request.Builder().url("$baseUrl/$typePath?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
     }
 

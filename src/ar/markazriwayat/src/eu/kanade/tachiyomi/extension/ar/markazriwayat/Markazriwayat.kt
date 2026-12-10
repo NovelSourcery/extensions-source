@@ -1,18 +1,18 @@
 package eu.kanade.tachiyomi.novelextension.ar.markazriwayat
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.tryParseDate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -37,16 +37,16 @@ abstract class Markazriwayat :
         isLenient = true
     }
 
-    private fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/wp-json/theam/v1/library?page=$page&per_page=$PER_PAGE&sort=popular", headers)
+    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/wp-json/theam/v1/library?page=$page&per_page=$PER_PAGE&sort=popular").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         return parseLibraryResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    private fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/wp-json/theam/v1/library?page=$page&per_page=$PER_PAGE&sort=new", headers)
+    private fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/wp-json/theam/v1/library?page=$page&per_page=$PER_PAGE&sort=new").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         return parseLibraryResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
@@ -57,13 +57,13 @@ abstract class Markazriwayat :
             SManga.create().apply {
                 title = item.title
                 url = item.link.toRelative()
-                thumbnail_url = item.cover.ifBlank { null }
+                thumbnailUrl = item.cover.ifBlank { null }
                 genre = (item.genres + item.tags).joinToString { it.name }
                 status = when (item.status.key) {
-                    "end" -> SManga.COMPLETED
-                    "on-going" -> SManga.ONGOING
-                    "stop" -> SManga.ON_HIATUS
-                    else -> SManga.UNKNOWN
+                    "end" -> SManga.Status.COMPLETED
+                    "on-going" -> SManga.Status.ONGOING
+                    "stop" -> SManga.Status.ON_HIATUS
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         }
@@ -72,7 +72,7 @@ abstract class Markazriwayat :
 
     private fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         val term = java.net.URLEncoder.encode(query, "UTF-8")
-        return GET("$baseUrl/wp-json/theam/v1/novel-search?term=$term&page=$page&per_page=$PER_PAGE", headers)
+        return Request.Builder().url("$baseUrl/wp-json/theam/v1/novel-search?term=$term&page=$page&per_page=$PER_PAGE").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -84,14 +84,14 @@ abstract class Markazriwayat :
             SManga.create().apply {
                 title = item.title
                 url = link.toRelative()
-                thumbnail_url = item.cover.ifBlank { null }
+                thumbnailUrl = item.cover.ifBlank { null }
                 genre = item.genres.joinToString()
             }
         }
         return MangasPage(novels, hasNextPage = body.hasMore)
     }
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(baseUrl + manga.url, headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(baseUrl + manga.url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val path = url.encodedPath
@@ -101,7 +101,7 @@ abstract class Markazriwayat :
         return parseMangaDetails(doc).apply { this.url = path }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -118,7 +118,7 @@ abstract class Markazriwayat :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1.manga-title")?.text().orEmpty()
-        thumbnail_url = doc.selectFirst(".manga-cover-wrap > img")?.absCover()
+        thumbnailUrl = doc.selectFirst(".manga-cover-wrap > img")?.absCover()
         val authors = doc.select(".manga-author")
         author = if (authors.size >= 2) {
             authors[1].text()
@@ -136,10 +136,10 @@ abstract class Markazriwayat :
         genre = (doc.select(".pill-list .pill").map { it.text() }).joinToString()
         val statusText = doc.selectFirst(".status-pill")?.text().orEmpty().lowercase()
         status = when {
-            "مكتملة" in statusText || "complete" in statusText -> SManga.COMPLETED
-            "مستمرة" in statusText || "ongoing" in statusText -> SManga.ONGOING
-            "متوقفة" in statusText || "stop" in statusText -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "مكتملة" in statusText || "complete" in statusText -> SManga.Status.COMPLETED
+            "مستمرة" in statusText || "ongoing" in statusText -> SManga.Status.ONGOING
+            "متوقفة" in statusText || "stop" in statusText -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -149,7 +149,7 @@ abstract class Markazriwayat :
             val apiChapters = fetchChaptersViaApi(mangaId)
             if (apiChapters.isNotEmpty()) return apiChapters
         }
-        return parseChaptersFromHtml(doc).sortedByDescending { it.chapter_number }
+        return parseChaptersFromHtml(doc).sortedByDescending { it.chapterNumber }
     }
 
     private suspend fun fetchChaptersViaApi(mangaId: String): List<SChapter> {
@@ -171,15 +171,15 @@ abstract class Markazriwayat :
                     SChapter.create().apply {
                         name = item.label
                         this.url = item.url.toRelative()
-                        chapter_number = item.num.toChapterNumber()
-                        date_upload = DATE_FORMAT.tryParseDate(item.date)
+                        chapterNumber = item.num.toChapterNumber()
+                        dateUpload = DATE_FORMAT.tryParseDate(item.date)
                     },
                 )
             }
             if (!body.hasMore || body.items.isEmpty()) break
             page++
         }
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     private fun parseChaptersFromHtml(doc: Document): List<SChapter> = doc.select(".ch-row").mapNotNull { row ->
@@ -187,8 +187,8 @@ abstract class Markazriwayat :
         SChapter.create().apply {
             name = row.selectFirst(".ch-title")?.text() ?: link
             url = link.toRelative()
-            chapter_number = (row.selectFirst(".ch-num")?.text() ?: name).toChapterNumber()
-            date_upload = DATE_FORMAT.tryParseDate(row.selectFirst(".ch-date")?.text())
+            chapterNumber = (row.selectFirst(".ch-num")?.text() ?: name).toChapterNumber()
+            dateUpload = DATE_FORMAT.tryParseDate(row.selectFirst(".ch-date")?.text())
         }
     }
 

@@ -5,16 +5,16 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferencesLazy
@@ -35,9 +35,9 @@ abstract class ByteTranslations :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(OrderFilter().apply { state = 4 }))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(OrderFilter().apply { state = 4 }))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val listUrl = "$baseUrl/all-novels/".toHttpUrl().newBuilder().apply {
@@ -52,7 +52,7 @@ abstract class ByteTranslations :
             SManga.create().apply {
                 url = card.selectFirst("a.novel-list-card-link")!!.absUrl("href").toHttpUrl().novelSlug()!!
                 title = card.selectFirst(".novel-list-card-title")!!.text()
-                thumbnail_url = card.selectFirst("img")?.imageUrl()
+                thumbnailUrl = card.selectFirst("img")?.imageUrl()
             }
         }
         return MangasPage(mangas, document.selectFirst(".all-novels-pagination a.next") != null)
@@ -77,7 +77,7 @@ abstract class ByteTranslations :
 
     override fun getMangaUrl(manga: SManga): String = novelUrl(manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -90,15 +90,15 @@ abstract class ByteTranslations :
     private fun parseDetails(document: Document, slug: String) = SManga.create().apply {
         url = slug
         title = document.selectFirst("h1.novel-title")!!.text()
-        thumbnail_url = document.selectFirst(".novel-cover-container img")?.imageUrl()
+        thumbnailUrl = document.selectFirst(".novel-cover-container img")?.imageUrl()
         author = document.selectFirst(".novel-author")?.text()?.removePrefix("Author:")?.trim()?.ifEmpty { null }
         genre = document.select(".novel-tag").joinToString { it.text() }
         status = when (document.selectFirst(".cover-status")?.text()?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus", "on hold" -> SManga.ON_HIATUS
-            "dropped", "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus", "on hold" -> SManga.Status.ON_HIATUS
+            "dropped", "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             document.selectFirst(".novel-description")?.formattedText()?.takeIf { it.isNotEmpty() }?.let { append(it).append("\n\n") }
@@ -125,12 +125,12 @@ abstract class ByteTranslations :
                     setUrlWithoutDomain(row.absUrl("href"))
                     val chapterName = chapterName(number, title)
                     name = if (locked) "🔒 $chapterName" else chapterName
-                    chapter_number = row.attr("data-chapter-number").toFloatOrNull() ?: -1f
-                    date_upload = parseRelativeDate(row.selectFirst(".bt-ch-date")?.text())
+                    chapterNumber = row.attr("data-chapter-number").toFloatOrNull() ?: -1f
+                    dateUpload = parseRelativeDate(row.selectFirst(".bt-ch-date")?.text())
                 }
             }
             .distinctBy { it.url }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
     private fun chapterName(number: String, title: String): String {

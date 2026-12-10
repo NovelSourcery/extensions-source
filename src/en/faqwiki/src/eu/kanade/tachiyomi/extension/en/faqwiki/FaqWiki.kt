@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.novelextension.en.faqwiki
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import okhttp3.HttpUrl
 import org.jsoup.nodes.Document
 
@@ -23,9 +23,9 @@ abstract class FaqWiki :
 
     override val supportsLatest = false
 
-    override suspend fun getPopularManga(page: Int): MangasPage = MangasPage(fetchCatalogue(), false)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = MangasPage(fetchCatalogue(), false)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val needle = query.trim()
@@ -40,7 +40,7 @@ abstract class FaqWiki :
             SManga.create().apply {
                 url = slug
                 title = item.selectFirst(".plt-title")?.text()?.cleanTitle() ?: link.text().cleanTitle()
-                thumbnail_url = item.selectFirst("img")?.let { img ->
+                thumbnailUrl = item.selectFirst("img")?.let { img ->
                     img.attr("abs:data-ezsrc").ifEmpty { img.attr("abs:src") }.substringBefore("?ezimgfmt=")
                 }
             }
@@ -55,7 +55,7 @@ abstract class FaqWiki :
         return parseDetails(document).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -67,7 +67,7 @@ abstract class FaqWiki :
 
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1.entry-title")?.text()?.cleanTitle().orEmpty()
-        thumbnail_url = document.selectFirst(".entry-content figure img, .entry-content .wp-block-image img")?.let { img ->
+        thumbnailUrl = document.selectFirst(".entry-content figure img, .entry-content .wp-block-image img")?.let { img ->
             img.attr("abs:data-ezsrc").ifEmpty { img.attr("abs:src") }.substringBefore("?ezimgfmt=")
         }
         document.select(".entry-content p:has(strong)").forEach { p ->
@@ -79,7 +79,7 @@ abstract class FaqWiki :
                 "genre:" -> genre = value.split(Regex("""\s*,\s*|\s{2,}""")).filter { it.isNotEmpty() }.joinToString()
             }
         }
-        status = if (document.select(".entry-content").text().contains("Status: Completed", ignoreCase = true)) SManga.COMPLETED else SManga.UNKNOWN
+        status = if (document.select(".entry-content").text().contains("Status: Completed", ignoreCase = true)) SManga.Status.COMPLETED else SManga.Status.UNKNOWN
     }
 
     private fun parseChapters(document: Document): List<SChapter> {
@@ -91,7 +91,7 @@ abstract class FaqWiki :
             SChapter.create().apply {
                 url = slug
                 name = match?.let { text.substring(it.range.first) } ?: text
-                chapter_number = match?.groupValues?.get(1)?.toFloatOrNull() ?: (index + 1).toFloat()
+                chapterNumber = match?.groupValues?.get(1)?.toFloatOrNull() ?: (index + 1).toFloat()
             }
         }.reversed()
     }

@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.novelextension.en.wordexcerpt
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.jsonInstance
 import kotlinx.coroutines.async
@@ -78,16 +78,16 @@ abstract class WordExcerpt :
     private fun Novel.toSManga() = SManga.create().apply {
         title = this@toSManga.title
         url = mangaPathTemplate.slug("/$slug")
-        thumbnail_url = cover_url
+        thumbnailUrl = cover_url
         author = author_name
         description = synopsis
         genre = genres.joinToString()
         status = when (this@toSManga.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped", "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped", "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -112,9 +112,9 @@ abstract class WordExcerpt :
         return MangasPage(novels.map { it.toSManga() }, novels.size >= pageSize)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseNovels(novelsList(page, "view_count.desc"))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseNovels(novelsList(page, "view_count.desc"))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseNovels(novelsList(page, "updated_at.desc"))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseNovels(novelsList(page, "updated_at.desc"))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseNovels(novelsList(page, "view_count.desc", mapOf("title" to "ilike.*$query*")))
 
@@ -136,7 +136,7 @@ abstract class WordExcerpt :
         return novel.toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -176,7 +176,7 @@ abstract class WordExcerpt :
                     if (!ch.is_free) append("🔒 ")
                     append(ch.title.ifBlank { "Chapter $numLabel" })
                 }
-                chapter_number = ch.number.toFloat()
+                chapterNumber = ch.number.toFloat()
             }
         }.reversed()
     }

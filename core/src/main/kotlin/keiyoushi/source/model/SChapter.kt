@@ -13,9 +13,11 @@ class SChapter(
     var scanlator: String? = null,
     var dateUpload: Long = 0,
     var memo: JsonObject = JsonObject(emptyMap()),
-    var number: String? = null,
-    var volume: String? = null,
 ) {
+
+    // Tsundoku-only fields, set through keiyoushi.utils helpers. Kept out of the public members so they never
+    // shadow a DTO property of the same name inside SChapter(...).apply { }.
+    internal val tsundokuExtras = mutableMapOf<String, Any?>()
 
     /** Stores [url] without its scheme and domain, so it survives a domain change. */
     fun setUrlWithoutDomain(url: String) {

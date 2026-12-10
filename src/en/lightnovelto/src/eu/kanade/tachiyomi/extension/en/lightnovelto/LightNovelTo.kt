@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.lightnovelto
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -31,9 +31,9 @@ abstract class LightNovelTo :
 
     override val supportsFilterFetching = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getNovelList(page, "popular")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getNovelList(page, "popular")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getNovelList(page, "latest")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getNovelList(page, "latest")
 
     private suspend fun getNovelList(page: Int, sort: String): MangasPage {
         val url = "$baseUrl/novels".toHttpUrl().newBuilder()
@@ -65,7 +65,7 @@ abstract class LightNovelTo :
             SManga.create().apply {
                 url = card.attr("href").removePrefix("/novel/")
                 title = card.selectFirst("h3")!!.text()
-                thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = card.selectFirst("img")?.absUrl("src")
             }
         }.distinctBy { it.url }
         val nextPage = (page + 1).toString()
@@ -88,7 +88,7 @@ abstract class LightNovelTo :
         return parseMangaDetails(document).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -114,7 +114,7 @@ abstract class LightNovelTo :
 
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1.ln-dtitle")!!.text()
-        thumbnail_url = document.selectFirst(".ln-dcv img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".ln-dcv img")?.absUrl("src")
 
         val meta = document.select(".ln-meta p").associate {
             it.selectFirst(".ln-k")?.text().orEmpty() to it.children().last()?.text().orEmpty()
@@ -122,11 +122,11 @@ abstract class LightNovelTo :
         val type = meta["Type"]?.takeIf { it.isNotEmpty() }
         author = meta["Author"]?.takeIf { it.isNotEmpty() }
         status = when (meta["Status"]?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         genre = (listOfNotNull(type) + document.select(".ln-tagrow a[href^=/genre/]").eachText())
             .distinct()

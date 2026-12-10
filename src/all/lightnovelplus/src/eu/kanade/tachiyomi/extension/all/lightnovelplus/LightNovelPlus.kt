@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.all.lightnovelplus
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -63,9 +63,9 @@ abstract class LightNovelPlus :
             .build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = listing("hot_novel", null, page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = listing("hot_novel", null, page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = listing("last_release", null, page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = listing("last_release", null, page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) {
@@ -96,7 +96,7 @@ abstract class LightNovelPlus :
             SManga.create().apply {
                 url = id
                 title = link.attr("title").ifBlank { link.text() }
-                thumbnail_url = row.selectFirst("img.cover")?.absUrl("src")
+                thumbnailUrl = row.selectFirst("img.cover")?.absUrl("src")
                 author = row.selectFirst(".author")?.text()?.trim()?.ifBlank { null }
             }
         }
@@ -116,7 +116,7 @@ abstract class LightNovelPlus :
         return parseDetails(fetchDetailPage(id, 1)).apply { this.url = id }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -138,7 +138,7 @@ abstract class LightNovelPlus :
         title = document.selectFirst(".books img.detail-cover")?.attr("alt")
             ?: document.selectFirst(".breadcrumb li.active")?.text()
             ?: throw Exception("Novel not found")
-        thumbnail_url = document.selectFirst(".books img.detail-cover")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".books img.detail-cover")?.absUrl("src")
         description = document.selectFirst(".desc-text")?.wholeText()?.trim()
         val info = document.select(".info > div")
         author = info.firstOrNull { it.selectFirst("h3")?.text()?.startsWith("Author") == true }
@@ -146,9 +146,9 @@ abstract class LightNovelPlus :
         val statusText = info.firstOrNull { it.selectFirst("h3")?.text()?.startsWith("Status") == true }
             ?.select("h3")?.lastOrNull()?.text().orEmpty()
         status = when {
-            statusText.contains("Completed", ignoreCase = true) || statusText.contains("Tamat", ignoreCase = true) -> SManga.COMPLETED
-            statusText.contains("Ongoing", ignoreCase = true) || statusText.contains("Berlanjut", ignoreCase = true) -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            statusText.contains("Completed", ignoreCase = true) || statusText.contains("Tamat", ignoreCase = true) -> SManga.Status.COMPLETED
+            statusText.contains("Ongoing", ignoreCase = true) || statusText.contains("Berlanjut", ignoreCase = true) -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -169,7 +169,7 @@ abstract class LightNovelPlus :
                 SChapter.create().apply {
                     url = "$id/$chapterId"
                     name = link.attr("title").trim().ifBlank { label.substringAfter(':').trim().ifBlank { label } }
-                    chapter_number = number ?: -1f
+                    chapterNumber = number ?: -1f
                 }
             }
             .distinctBy { it.url }

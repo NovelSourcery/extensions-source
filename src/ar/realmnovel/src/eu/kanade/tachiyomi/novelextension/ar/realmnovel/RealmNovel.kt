@@ -1,25 +1,26 @@
 package eu.kanade.tachiyomi.novelextension.ar.realmnovel
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.Headers
 import okhttp3.HttpUrl
+import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -45,9 +46,9 @@ abstract class RealmNovel :
 
     // ======================== Catalog / Latest / Search ========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseNovelCards(client.get(pageRequest(page), headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseNovelCards(client.get(pageRequest(page), headers, Fetch.DOCUMENT).asJsoup())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseNovelCards(client.get(pageRequest(page), headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseNovelCards(client.get(pageRequest(page), headers, Fetch.DOCUMENT).asJsoup())
 
     private fun pageRequest(page: Int): String {
         val url = if (page <= 1) {
@@ -73,7 +74,7 @@ abstract class RealmNovel :
             SManga.create().apply {
                 title = card.selectFirst(".g3title")?.text()?.trim() ?: "?"
                 url = link
-                thumbnail_url = card.selectFirst("img")?.attr("src")?.toAbsoluteUrl()
+                thumbnailUrl = card.selectFirst("img")?.attr("src")?.toAbsoluteUrl()
 
                 // English subtitle, e.g. "Shadow Slave"
                 val en = card.selectFirst(".g3sub")?.text()?.trim()
@@ -99,7 +100,7 @@ abstract class RealmNovel :
 
     override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -130,7 +131,7 @@ abstract class RealmNovel :
             this.title = title
             url = "/novel/" + (track["id"] ?: "")
 
-            thumbnail_url = doc.selectFirst("meta[property=og:image]")?.attr("content")?.toAbsoluteUrl()
+            thumbnailUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")?.toAbsoluteUrl()
 
             // Genres from JSON-LD
             genre = doc.select("script[type=application/ld+json]").mapNotNull { script ->
@@ -141,9 +142,9 @@ abstract class RealmNovel :
             }.firstOrNull()
 
             status = when (track["status"]) {
-                "مكتملة" -> SManga.COMPLETED
-                "مستمرة" -> SManga.ONGOING
-                else -> SManga.ONGOING
+                "مكتملة" -> SManga.Status.COMPLETED
+                "مستمرة" -> SManga.Status.ONGOING
+                else -> SManga.Status.ONGOING
             }
 
             description = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()
@@ -185,11 +186,11 @@ abstract class RealmNovel :
                 url = href
                 // "الفصل 1 — الفصل 1" → "الفصل 1"
                 name = if (label.startsWith("الفصل $num")) "الفصل $num" else label.ifEmpty { "الفصل $num" }
-                chapter_number = num.toFloat()
+                chapterNumber = num.toFloat()
             }
         }.distinctBy { it.url }
 
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     // ======================== Chapter content ========================
@@ -203,7 +204,7 @@ abstract class RealmNovel :
             baseUrl + page.url
         }
 
-        val response = client.newCall(GET(url, headers)).execute()
+        val response = client.newCall(Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         if (!response.isSuccessful) {
             response.close()
             throw Exception("رئيس الـ 403: هذا الفصل متوفر فقط داخل التطبيق")

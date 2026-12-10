@@ -2,17 +2,17 @@ package eu.kanade.tachiyomi.novelextension.en.lnmtl
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.contentOrNull
@@ -75,9 +75,9 @@ abstract class LNMTL :
         .addQueryParameter("page", page.toString())
         .build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseNovelListing(client.get(novelListUrl(page, "favourites"), headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseNovelListing(client.get(novelListUrl(page, "favourites"), headers, Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseNovelListing(client.get(novelListUrl(page, "date"), headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseNovelListing(client.get(novelListUrl(page, "date"), headers, Fetch.DOCUMENT))
 
     private fun parseNovelListing(response: Response): MangasPage {
         val doc = response.asJsoup()
@@ -88,7 +88,7 @@ abstract class LNMTL :
             SManga.create().apply {
                 setSlugUrl(href)
                 title = img.attr("alt")
-                thumbnail_url = img.attr("abs:src")
+                thumbnailUrl = img.attr("abs:src")
             }
         }
         val hasNextPage = doc.selectFirst("ul.pagination a[rel=next]") != null
@@ -117,7 +117,7 @@ abstract class LNMTL :
             SManga.create().apply {
                 setSlugUrl("$baseUrl/novel/$slug")
                 title = name
-                thumbnail_url = item["image"]?.jsonPrimitive?.contentOrNull
+                thumbnailUrl = item["image"]?.jsonPrimitive?.contentOrNull
             }
         }
 
@@ -150,7 +150,7 @@ abstract class LNMTL :
 
     private fun buildMangaDetailsUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -168,14 +168,14 @@ abstract class LNMTL :
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         val cover = doc.selectFirst("img.img-rounded")
         title = cover?.attr("title").orEmpty()
-        thumbnail_url = cover?.attr("abs:src")
+        thumbnailUrl = cover?.attr("abs:src")
 
         author = doc.selectFirst("dt:containsOwn(Authors) ~ dd")?.text()
 
         status = when (doc.selectFirst("dt:containsOwn(Current status) ~ dd")?.text()) {
-            "Ongoing" -> SManga.ONGOING
-            "Completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "Ongoing" -> SManga.Status.ONGOING
+            "Completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
 
         genre = doc.select("div.panel-heading:containsOwn(Genres) ~ div.panel-body ul.list-inline li a")
@@ -218,7 +218,7 @@ abstract class LNMTL :
                         SChapter.create().apply {
                             setUrlWithoutDomain("$baseUrl/chapter/$slug")
                             name = if (title.isNotBlank()) "Chapter ${trimNumber(number)} - $title" else "Chapter ${trimNumber(number)}"
-                            chapter_number = number
+                            chapterNumber = number
                         },
                     )
                 }

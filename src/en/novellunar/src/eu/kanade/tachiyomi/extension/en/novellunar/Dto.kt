@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.novellunar
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -18,7 +18,7 @@ class SearchNovelDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@SearchNovelDto.title
-        thumbnail_url = coverImage
+        thumbnailUrl = coverImage
     }
 }
 
@@ -32,12 +32,12 @@ class ChapterDto(
     private val createdAt: String? = null,
 ) {
     fun toSChapter(novelSlug: String) = SChapter.create().apply {
-        val number = chapterNumber.toString().removeSuffix(".0")
+        val number = this@ChapterDto.chapterNumber.toString().removeSuffix(".0")
         url = "$novelSlug/$number"
-        chapter_number = chapterNumber
+        chapterNumber = this@ChapterDto.chapterNumber
         name = title?.takeIf { it.isNotBlank() }
             ?.let { if (it.startsWith("Chapter", ignoreCase = true)) it else "Chapter $number - $it" }
             ?: "Chapter $number"
-        date_upload = Instant.tryParse(createdAt)
+        dateUpload = Instant.tryParse(createdAt)
     }
 }

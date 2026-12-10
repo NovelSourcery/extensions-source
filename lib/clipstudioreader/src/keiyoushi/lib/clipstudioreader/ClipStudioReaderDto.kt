@@ -2,20 +2,11 @@ package keiyoushi.lib.clipstudioreader
 
 import kotlinx.serialization.Serializable
 
-// XML
-class FaceData(
-    val totalPages: Int,
-    val scrambleWidth: Int,
-    val scrambleHeight: Int,
+@Serializable
+class ViewerConfig(
+    val api: String,
 )
 
-class PagePart(
-    val fileName: String,
-    val type: Int,
-    val isScrambled: Boolean,
-)
-
-// EPUB
 @Serializable
 class TokenResponse(
     val token: String,
@@ -33,5 +24,8 @@ class MetaContent(
 
 @Serializable
 class PreprocessSettings(
-    val obfuscateImageKey: Int,
-)
+    private val obfuscateImage: Boolean,
+    private val obfuscateImageKey: Int?,
+) {
+    val imageKey get() = obfuscateImageKey.takeIf { obfuscateImage }
+}

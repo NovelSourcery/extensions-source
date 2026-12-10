@@ -9,7 +9,6 @@ keiyoushi {
     pkgName = "en.lightnovelplus"
     versionCode = 2
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     listOf("en", "id").forEach { language ->
         source {

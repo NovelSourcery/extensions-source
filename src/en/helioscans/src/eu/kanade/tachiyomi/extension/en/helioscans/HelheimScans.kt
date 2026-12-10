@@ -6,16 +6,16 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -45,9 +45,9 @@ abstract class HelheimScans :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse("popular", "", null, emptyList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse("popular", "", null, emptyList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = browse("latest", "", null, emptyList())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = browse("latest", "", null, emptyList())
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genres = filters.firstInstanceOrNull<GenreFilter>()?.state.orEmpty().filter { it.state }.map { it.name }
@@ -81,7 +81,7 @@ abstract class HelheimScans :
     private fun Element.toSManga(): SManga = SManga.create().apply {
         url = attr("href").trim('/')
         title = selectFirst("h2")!!.text()
-        thumbnail_url = selectFirst("img")?.let { it.absUrl("data-src").ifEmpty { it.absUrl("src") } }
+        thumbnailUrl = selectFirst("img")?.let { it.absUrl("data-src").ifEmpty { it.absUrl("src") } }
     }
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/${manga.url}"
@@ -95,7 +95,7 @@ abstract class HelheimScans :
         return parseMangaDetails(document).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -109,7 +109,7 @@ abstract class HelheimScans :
 
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1.l2-title")!!.text()
-        thumbnail_url = document.selectFirst(".l2-poster img")?.let { it.absUrl("data-src").ifEmpty { it.absUrl("src") } }
+        thumbnailUrl = document.selectFirst(".l2-poster img")?.let { it.absUrl("data-src").ifEmpty { it.absUrl("src") } }
             ?: document.selectFirst("meta[property=og:image]")?.attr("content")
         author = document.selectFirst(".l2-by")?.text()?.removePrefix("By")
             ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() && it != "N/A" }?.distinct()
@@ -119,11 +119,11 @@ abstract class HelheimScans :
         val meta = document.selectFirst(".l2-meta")?.text()?.split('·', '•')?.map { it.trim() }.orEmpty()
         val statusText = meta.lastOrNull()
         status = when (statusText?.lowercase()) {
-            "ongoing", "upcoming" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "dropped", "cancelled" -> SManga.CANCELLED
-            "paused", "hiatus", "on hold" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing", "upcoming" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "dropped", "cancelled" -> SManga.Status.CANCELLED
+            "paused", "hiatus", "on hold" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         genre = document.select(".l2-tagline a").map { it.text().trim() }.filter { it.isNotEmpty() }.distinct().joinToString()
 
@@ -156,8 +156,8 @@ abstract class HelheimScans :
                 url = "$seriesUid-${row.attr("data-ch-uid")}"
                 val label = row.attr("data-ch-label").ifEmpty { row.selectFirst(".ch-title")?.text().orEmpty() }
                 name = if (locked) "🔒 $label" else label
-                chapter_number = CHAPTER_NUMBER_REGEX.find(label)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
-                date_upload = row.attr("data-ch-date").toLongOrNull()?.times(1000) ?: 0L
+                chapterNumber = CHAPTER_NUMBER_REGEX.find(label)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+                dateUpload = row.attr("data-ch-date").toLongOrNull()?.times(1000) ?: 0L
             }
         }
     }

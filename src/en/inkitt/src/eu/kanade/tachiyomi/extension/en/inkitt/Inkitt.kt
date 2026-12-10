@@ -2,23 +2,23 @@ package eu.kanade.tachiyomi.novelextension.en.inkitt
 
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -110,10 +110,10 @@ abstract class Inkitt :
             .addQueryParameter("story_type", "original")
             .addQueryParameter("page", page.toString())
             .build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         return parsePopularMangaResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
@@ -136,10 +136,10 @@ abstract class Inkitt :
             .addQueryParameter("last_updated_interval", "7")
             .addQueryParameter("page", page.toString())
             .build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         return parsePopularMangaResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
@@ -219,7 +219,7 @@ abstract class Inkitt :
             }
         }
 
-        return GET(urlBuilder.build(), headers)
+        return Request.Builder().url(urlBuilder.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -231,9 +231,9 @@ abstract class Inkitt :
 
     // region Details + Chapters
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -268,11 +268,11 @@ abstract class Inkitt :
                 if (ageRating.isNotBlank()) append("\n\nAge Rating: $ageRating")
             }
             genre = info["Genre"]?.select("a")?.joinToString { it.text() }
-            thumbnail_url = doc.selectFirst("meta[property=og:image]")?.attr("content")
+            thumbnailUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")
             status = when {
-                statusText?.contains("complete", ignoreCase = true) == true -> SManga.COMPLETED
-                statusText?.contains("progress", ignoreCase = true) == true -> SManga.ONGOING
-                else -> SManga.UNKNOWN
+                statusText?.contains("complete", ignoreCase = true) == true -> SManga.Status.COMPLETED
+                statusText?.contains("progress", ignoreCase = true) == true -> SManga.Status.ONGOING
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -293,7 +293,7 @@ abstract class Inkitt :
                     val chTitle = spans.getOrNull(1)?.text().orEmpty()
                     name = chTitle.ifBlank { "Chapter $nr" }
                     url = el.attr("href")
-                    chapter_number = nr.toFloatOrNull() ?: (index + 1).toFloat()
+                    chapterNumber = nr.toFloatOrNull() ?: (index + 1).toFloat()
                 }
             }.reversed()
         }
@@ -304,7 +304,7 @@ abstract class Inkitt :
                 SChapter.create().apply {
                     name = "Chapter $n"
                     url = "/stories/$storyId/chapters/$n"
-                    chapter_number = n.toFloat()
+                    chapterNumber = n.toFloat()
                 }
             }.reversed()
         }
@@ -342,7 +342,7 @@ abstract class Inkitt :
         val id = story["id"]?.jsonPrimitive?.content ?: ""
         title = story["title"]?.jsonPrimitive?.content ?: ""
         val cover = story["vertical_cover"]?.jsonObject
-        thumbnail_url = cover?.get("url")?.jsonPrimitive?.content
+        thumbnailUrl = cover?.get("url")?.jsonPrimitive?.content
             ?: cover?.get("iphone")?.jsonPrimitive?.content
             ?: story["cover"]?.jsonObject?.get("url")?.jsonPrimitive?.content
         url = mangaPath.slug("/stories/$id")

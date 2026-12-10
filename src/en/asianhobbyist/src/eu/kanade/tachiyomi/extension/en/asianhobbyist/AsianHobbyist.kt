@@ -3,17 +3,17 @@ package eu.kanade.tachiyomi.novelextension.en.asianhobbyist
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.formattedText
 import kotlinx.serialization.json.JsonElement
@@ -30,9 +30,9 @@ abstract class AsianHobbyist :
     KeiSource(),
     NovelSource {
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val response = client.get(if (page > 1) "$baseUrl/page/$page/" else baseUrl, Fetch.DOCUMENT, ensureSuccess = false)
         if (response.code == 404) {
             response.close()
@@ -58,7 +58,7 @@ abstract class AsianHobbyist :
             return MangasPage(mangas.distinctBy { it.url }, false)
         }
         val ranking = (filters.firstInstanceOrNull<RankingFilter>() ?: RankingFilter()).value
-            ?: return getLatestUpdates(page)
+            ?: return getLatestMangaList(page)
         if (page > 1) return MangasPage(emptyList(), false)
         val mangas = ajax("fs", ranking).select(".table_pop").mapNotNull { item ->
             val link = item.selectFirst(".table_title a") ?: return@mapNotNull null
@@ -80,7 +80,7 @@ abstract class AsianHobbyist :
         return SManga.create().apply {
             url = slug
             this.title = title
-            thumbnail_url = image?.imageUrl()
+            thumbnailUrl = image?.imageUrl()
         }
     }
 
@@ -97,7 +97,7 @@ abstract class AsianHobbyist :
         return parseDetails(client.get(getMangaUrl(SManga.create().apply { this.url = slug }), Fetch.DOCUMENT).asJsoup().body(), slug)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -109,8 +109,8 @@ abstract class AsianHobbyist :
             SChapter.create().apply {
                 setUrlWithoutDomain(link.absUrl("href"))
                 name = link.text()
-                CHAPTER_NUMBER.find(name)?.value?.toFloatOrNull()?.let { chapter_number = it }
-                date_upload = parseRelativeDate(row.select(".cell").lastOrNull()?.text())
+                CHAPTER_NUMBER.find(name)?.value?.toFloatOrNull()?.let { chapterNumber = it }
+                dateUpload = parseRelativeDate(row.select(".cell").lastOrNull()?.text())
             }
         }
         if (chapterList.isEmpty()) throw Exception("No chapters found")
@@ -120,7 +120,7 @@ abstract class AsianHobbyist :
     private fun parseDetails(document: Element, slug: String) = SManga.create().apply {
         url = slug
         title = document.selectFirst(".info h1.entry-title")!!.text()
-        thumbnail_url = document.selectFirst(".info .thumb img")?.imageUrl()
+        thumbnailUrl = document.selectFirst(".info .thumb img")?.imageUrl()
         description = document.selectFirst(".info .description")?.formattedText()
     }
 

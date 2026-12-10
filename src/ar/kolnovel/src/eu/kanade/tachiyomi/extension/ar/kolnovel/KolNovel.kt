@@ -1,17 +1,18 @@
 package eu.kanade.tachiyomi.novelextension.ar.kolnovel
 
 import eu.kanade.tachiyomi.multisrc.lightnovelwpnovel.LightNovelWPNovel
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.setAltTitles
+import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -35,14 +36,14 @@ abstract class KolNovel : LightNovelWPNovel() {
     // the single leading slash, so existing slugs resolve correctly.
     override val mangaPathTemplate = SlugPath("/")
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val pageUrl = mangaPathTemplate.absolute(baseUrl, manga.url)
-        val response: Response = client.newCall(GET(pageUrl, headers)).execute()
+        val response: Response = client.newCall(Request.Builder().url(pageUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val doc = response.asJsoup()
 
         val updatedManga = if (fetchDetails) parseMangaDetails(doc) else manga
@@ -72,7 +73,7 @@ abstract class KolNovel : LightNovelWPNovel() {
             // pageUrl (the novel detail page) has no existing query, so appending is safe.
             val url = "$pageUrl?chapter_volume=__kol_all__&chapter_page=$page"
 
-            val pageResponse = client.newCall(GET(url, headers)).execute()
+            val pageResponse = client.newCall(Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
             val pageDoc = pageResponse.asJsoup()
             pageDoc.select("li.kol-series-chapter").forEach { element ->
                 parseChapterRow(element, baseUrl)?.let { chapters.add(it) }
@@ -92,14 +93,14 @@ abstract class KolNovel : LightNovelWPNovel() {
         val dateStr = element.selectFirst("time[data-kol-chapter-date]")?.attr("datetime") ?: ""
 
         val name = if (title.isNotBlank()) title else "Chapter $numberStr"
-        val chapterNumber = numberStr.toFloatOrNull()
+        val number = numberStr.toFloatOrNull()
 
         return SChapter.create().apply {
             this.url = url
             this.name = name
-            date_upload = parseKolDate(dateStr)
-            if (chapterNumber != null) {
-                chapter_number = chapterNumber
+            dateUpload = parseKolDate(dateStr)
+            if (number != null) {
+                chapterNumber = number
             }
         }
     }
@@ -148,14 +149,14 @@ abstract class KolNovel : LightNovelWPNovel() {
             .select(".kol-series-editorial__quick-facts .kol-series-editorial__quick-fact--status dd")
             .firstOrNull()?.text()?.trim()
         status = when (statusText) {
-            "مستمرة" -> SManga.ONGOING
-            "مكتملة" -> SManga.COMPLETED
-            "متوقفة", "موقوفة" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "مستمرة" -> SManga.Status.ONGOING
+            "مكتملة" -> SManga.Status.COMPLETED
+            "متوقفة", "موقوفة" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
 
         val cover = doc.selectFirst(".kol-series-editorial__cover img, .kol-series-editorial__cover")
-        thumbnail_url = parseImageUrl(cover)
+        thumbnailUrl = parseImageUrl(cover)
     }
 
     override suspend fun fetchPageText(page: Page): String {

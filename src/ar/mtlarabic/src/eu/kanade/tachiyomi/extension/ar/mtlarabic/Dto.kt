@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.ar.mtlarabic
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
@@ -43,7 +43,7 @@ class ListingItem(
         // goes wrong. The id round-trips through any url and needs no encoding.
         url = ID_PREFIX + id
         title = name
-        thumbnail_url = coverUrl(baseUrl, image)
+        thumbnailUrl = coverUrl(baseUrl, image)
         genre = type
         status = mangaStatus(this@ListingItem.status)
     }
@@ -84,8 +84,8 @@ class ChapterDto(
     fun toSChapter(novelSlug: String) = SChapter.create().apply {
         url = "/$novelSlug/$number"
         name = title.ifBlank { "الفصل $number" }
-        chapter_number = number.toFloat()
-        date_upload = Instant.tryParse(approvalDate)
+        chapterNumber = number.toFloat()
+        dateUpload = Instant.tryParse(approvalDate)
     }
 }
 
@@ -105,10 +105,10 @@ fun coverUrl(baseUrl: String, fileName: String): String {
 }
 
 /** The site writes exactly these two status literals and nothing else. */
-fun mangaStatus(raw: String): Int = when (raw) {
-    "مستمرة" -> SManga.ONGOING
-    "مكتملة" -> SManga.COMPLETED
-    else -> SManga.UNKNOWN
+fun mangaStatus(raw: String): SManga.Status = when (raw) {
+    "مستمرة" -> SManga.Status.ONGOING
+    "مكتملة" -> SManga.Status.COMPLETED
+    else -> SManga.Status.UNKNOWN
 }
 
 /**

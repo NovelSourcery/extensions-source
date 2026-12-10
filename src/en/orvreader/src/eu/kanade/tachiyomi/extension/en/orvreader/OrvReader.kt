@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.novelextension.en.orvreader
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -40,7 +40,7 @@ abstract class OrvReader :
 
     // --- Popular ---------------------------------------------------------------------------
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         // Only a single page of results — the site has exactly three stories.
         if (page > 1) return MangasPage(emptyList(), false)
 
@@ -60,7 +60,7 @@ abstract class OrvReader :
             SManga.create().apply {
                 url = slug
                 this.title = title
-                thumbnail_url = card.selectFirst("img")
+                thumbnailUrl = card.selectFirst("img")
                     ?.absUrl("src")
                     ?.takeIf { it.isNotBlank() }
             }
@@ -71,7 +71,7 @@ abstract class OrvReader :
 
     // --- Unsupported endpoints -------------------------------------------------------------
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException("Latest is not supported for $name")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException("Latest is not supported for $name")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = throw UnsupportedOperationException("Search is not supported for $name")
 
@@ -96,7 +96,7 @@ abstract class OrvReader :
         return SManga.create().apply {
             this.url = slug
             this.title = title
-            thumbnail_url = doc.selectFirst("div.cover img")
+            thumbnailUrl = doc.selectFirst("div.cover img")
                 ?.absUrl("src")
                 ?.takeIf { it.isNotBlank() }
         }
@@ -116,7 +116,7 @@ abstract class OrvReader :
 
     // --- Details + chapter list ------------------------------------------------------------
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -156,7 +156,7 @@ abstract class OrvReader :
         doc.selectFirst("div.cover img")
             ?.absUrl("src")
             ?.takeIf { it.isNotBlank() }
-            ?.let { thumbnail_url = it }
+            ?.let { thumbnailUrl = it }
 
         doc.selectFirst("div.status p")
             ?.text()
@@ -176,11 +176,11 @@ abstract class OrvReader :
             ?.takeIf { it.isNotEmpty() }
             ?.let { raw ->
                 status = when (raw.lowercase()) {
-                    "ongoing", "on-going" -> SManga.ONGOING
-                    "completed" -> SManga.COMPLETED
-                    "hiatus" -> SManga.ON_HIATUS
-                    "cancelled", "canceled" -> SManga.CANCELLED
-                    else -> SManga.UNKNOWN
+                    "ongoing", "on-going" -> SManga.Status.ONGOING
+                    "completed" -> SManga.Status.COMPLETED
+                    "hiatus" -> SManga.Status.ON_HIATUS
+                    "cancelled", "canceled" -> SManga.Status.CANCELLED
+                    else -> SManga.Status.UNKNOWN
                 }
             }
 
@@ -209,7 +209,7 @@ abstract class OrvReader :
             SChapter.create().apply {
                 url = "$slug/ch_$number"
                 name = entry.title.ifBlank { "Chapter $number" }
-                chapter_number = number.toFloat()
+                chapterNumber = number.toFloat()
             }
         }.asReversed()
     }

@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.jadescrolls
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.setNumber
 import keiyoushi.utils.stripChapterNumberPrefix
@@ -51,7 +51,7 @@ class NovelDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@NovelDto.title
-        thumbnail_url = coverImage
+        thumbnailUrl = coverImage
         memo = buildJsonObject { put(ID_KEY, id) }
     }
 
@@ -59,11 +59,11 @@ class NovelDto(
         author = authorName?.takeIf { it.isNotBlank() }
         genre = (genres + subGenres).map { it.name }.distinct().joinToString()
         status = when (metadata?.releaseStatus) {
-            "ONGOING", "COMINGSOON" -> SManga.ONGOING
-            "COMPLETED" -> SManga.COMPLETED
-            "HIATUS" -> SManga.ON_HIATUS
-            "CANCELLED" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ONGOING", "COMINGSOON" -> SManga.Status.ONGOING
+            "COMPLETED" -> SManga.Status.COMPLETED
+            "HIATUS" -> SManga.Status.ON_HIATUS
+            "CANCELLED" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             synopsis?.let { Jsoup.parseBodyFragment(it).body().formattedText() }
@@ -132,11 +132,11 @@ class ChapterDto(
         url = "$novelSlug/$slug"
         val chapterName = title.stripChapterNumberPrefix()
         name = if (isLocked) "🔒 $chapterName" else chapterName
-        chapterNumber?.let {
-            chapter_number = it
+        this@ChapterDto.chapterNumber?.let {
+            chapterNumber = it
             setNumber(it.toString().removeSuffix(".0"))
         }
-        date_upload = Instant.tryParse(publishAt)
+        dateUpload = Instant.tryParse(publishAt)
     }
 }
 

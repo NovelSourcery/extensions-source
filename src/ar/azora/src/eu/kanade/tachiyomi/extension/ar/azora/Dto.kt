@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.ar.azora
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -26,13 +26,13 @@ class PostDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = postTitle
-        thumbnail_url = featuredImage
+        thumbnailUrl = featuredImage
         author = alternativeTitles.trim()
         genre = genres.joinToString { it.name }
         status = when (seriesStatus.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 }
@@ -64,7 +64,7 @@ class ChapterDto(
     fun toSChapter(seriesSlug: String) = SChapter.create().apply {
         url = "/series/$seriesSlug/$slug"
         name = title.ifEmpty { "الفصل ${this@ChapterDto.number}" }
-        chapter_number = this@ChapterDto.number.toFloat()
-        date_upload = Instant.parseOrNull(createdAt)?.toEpochMilliseconds() ?: 0L
+        chapterNumber = this@ChapterDto.number.toFloat()
+        dateUpload = Instant.parseOrNull(createdAt)?.toEpochMilliseconds() ?: 0L
     }
 }

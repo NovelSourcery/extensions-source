@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.novelbuddy
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -61,12 +61,12 @@ abstract class NovelBuddy :
 
     // Browse
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = searchApiRequest(page, sort = "views")
         return parseApiResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = searchApiRequest(page, sort = "latest")
         return parseApiResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
@@ -97,7 +97,7 @@ abstract class NovelBuddy :
 
         url.addQueryParameter("limit", "24")
         url.addQueryParameter("page", page.toString())
-        return GET(url.build(), headers)
+        return Request.Builder().url(url.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -111,7 +111,7 @@ abstract class NovelBuddy :
             .addQueryParameter("limit", "24")
             .addQueryParameter("page", page.toString())
             .build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun parseChapterCount(value: String): String? {
@@ -131,7 +131,7 @@ abstract class NovelBuddy :
             SManga.create().apply {
                 title = name
                 this.url = mangaPathTemplate.slug(url)
-                thumbnail_url = obj["cover"]?.jsonPrimitive?.contentOrNull
+                thumbnailUrl = obj["cover"]?.jsonPrimitive?.contentOrNull
                     ?.let { if (it.startsWith("//")) "https:$it" else it }
             }
         }
@@ -149,7 +149,7 @@ abstract class NovelBuddy :
 
     override fun getMangaUrl(manga: SManga): String = buildUrl(mangaPathTemplate.resolve(manga.url))
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(buildUrl(mangaPathTemplate.resolve(manga.url)), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(buildUrl(mangaPathTemplate.resolve(manga.url))).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val slug = mangaPathTemplate.slug(url.encodedPath).removePrefix("novel/")
@@ -160,7 +160,7 @@ abstract class NovelBuddy :
         return parseMangaDetails(response).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -187,17 +187,17 @@ abstract class NovelBuddy :
 
         return SManga.create().apply {
             title = initialManga["name"]?.jsonPrimitive?.contentOrNull ?: "Untitled"
-            thumbnail_url = initialManga["cover"]?.jsonPrimitive?.contentOrNull
+            thumbnailUrl = initialManga["cover"]?.jsonPrimitive?.contentOrNull
             author = initialManga.names("authors")
             artist = initialManga.names("artists")
             genre = initialManga.names("genres")
 
             status = when (initialManga["status"]?.jsonPrimitive?.contentOrNull?.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "hiatus" -> SManga.ON_HIATUS
-                "dropped", "cancelled" -> SManga.CANCELLED
-                "completed" -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "hiatus" -> SManga.Status.ON_HIATUS
+                "dropped", "cancelled" -> SManga.Status.CANCELLED
+                "completed" -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
 
             val summary = initialManga["summary"]?.jsonPrimitive?.contentOrNull
@@ -245,7 +245,7 @@ abstract class NovelBuddy :
                 SChapter.create().apply {
                     this.name = name
                     this.url = url.trimStart('/') + "?id=$mangaId&chapterId=$chapterId"
-                    date_upload = parseDate(obj["updated_at"]?.jsonPrimitive?.contentOrNull)
+                    dateUpload = parseDate(obj["updated_at"]?.jsonPrimitive?.contentOrNull)
                 }
             }
             // The API already returns newest-first, which is the order the reader expects.
@@ -259,7 +259,7 @@ abstract class NovelBuddy :
             SChapter.create().apply {
                 this.name = name
                 this.url = url.trimStart('/')
-                date_upload = parseDate(obj["updatedAt"]?.jsonPrimitive?.contentOrNull)
+                dateUpload = parseDate(obj["updatedAt"]?.jsonPrimitive?.contentOrNull)
             }
         }.orEmpty()
     }

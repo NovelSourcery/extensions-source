@@ -1,10 +1,11 @@
 package keiyoushi.utils
 
+import keiyoushi.source.model.ALT_TITLES
 import keiyoushi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SManga as LibSManga
 
 fun SManga.setAltTitles(titles: List<String>) {
-    altTitles = titles
+    tsundokuExtras[ALT_TITLES] = titles
 }
 
 // Reflection keeps extensions working in apps whose SManga has no altTitles.

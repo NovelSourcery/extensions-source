@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.novelextension.en.wuxiabox
 
 import eu.kanade.tachiyomi.multisrc.readwn.ReadWN
-import eu.kanade.tachiyomi.network.GET
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import okhttp3.Request
 
 @Source
@@ -10,13 +10,13 @@ abstract class Wuxiabox : ReadWN() {
     // Wuxiabox uses the "all-onclick" pagination for popular (sort by Popular)
     override fun buildPopularMangaRequest(page: Int): Request {
         val idx = page - 1
-        return GET("$baseUrl/list/all/all-onclick-$idx.html", headers)
+        return Request.Builder().url("$baseUrl/list/all/all-onclick-$idx.html").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     // Latest/Updates use the lastdotime sort
     override fun buildLatestUpdatesRequest(page: Int): Request {
         val idx = page - 1
-        return GET("$baseUrl/list/all/all-lastdotime-$idx.html", headers)
+        return Request.Builder().url("$baseUrl/list/all/all-lastdotime-$idx.html").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     // Pagination uses nav.paging > ul.pagination > li > a

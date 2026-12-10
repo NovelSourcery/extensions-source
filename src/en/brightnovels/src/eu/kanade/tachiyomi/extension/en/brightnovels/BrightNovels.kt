@@ -7,15 +7,15 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.decodeFromString
@@ -89,7 +89,7 @@ abstract class BrightNovels :
     @kotlinx.serialization.Serializable
     private class CachedOption(val name: String, val value: String)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = seriesRequest(
             page = page,
             baseParams = mapOf(
@@ -100,7 +100,7 @@ abstract class BrightNovels :
         return parseSeriesListing(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = seriesRequest(
             page = page,
             baseParams = mapOf(
@@ -188,7 +188,7 @@ abstract class BrightNovels :
 
     private fun buildMangaDetailsRequest(manga: SManga): Request = inertiaRequest(dotSafePath("$baseUrl/series/${encodePathSegment(slugOf(manga))}"))
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -229,14 +229,14 @@ abstract class BrightNovels :
             title = series.string("title") ?: ""
             url = encodePathSegment(series.string("slug").orEmpty())
             description = formatDescription(series.string("description").orEmpty())
-            thumbnail_url = coverObj?.string("url")?.let(::absoluteUrl).orEmpty()
+            thumbnailUrl = coverObj?.string("url")?.let(::absoluteUrl).orEmpty()
             genre = genres
             status = when (series.string("story_state")?.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                "hiatus" -> SManga.ON_HIATUS
-                "dropped" -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                "dropped" -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -253,7 +253,7 @@ abstract class BrightNovels :
         if (seriesSlug.isBlank()) {
             return extractChapterObjects(page, series)
                 .mapNotNull { chapterElement -> chapterToSChapter(chapterElement, seriesSlug, showPremium) }
-                .sortedByDescending { it.chapter_number }
+                .sortedByDescending { it.chapterNumber }
         }
 
         val chapterElements = linkedMapOf<String, JsonElement>()
@@ -277,7 +277,7 @@ abstract class BrightNovels :
 
         return chapterElements.values
             .mapNotNull { chapterToSChapter(it, seriesSlug, showPremium) }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url, null))
@@ -498,7 +498,7 @@ abstract class BrightNovels :
         return SManga.create().apply {
             title = obj.string("title") ?: "Unknown Title"
             url = encodePathSegment(slug)
-            thumbnail_url = coverUrl?.let(::absoluteUrl).orEmpty()
+            thumbnailUrl = coverUrl?.let(::absoluteUrl).orEmpty()
         }
     }
 
@@ -713,7 +713,7 @@ abstract class BrightNovels :
         if (chapterSeriesSlug.isBlank()) return null
 
         val chapterSlug = chapter.string("slug") ?: return null
-        val chapterNumber = chapter["number"].asPrimitive()?.contentOrNull?.toFloatOrNull()
+        val number = chapter["number"].asPrimitive()?.contentOrNull?.toFloatOrNull()
             ?: chapterSlug.toFloatOrNull()
             ?: -1f
         val rawName = chapter.string("name")
@@ -728,8 +728,8 @@ abstract class BrightNovels :
         return SChapter.create().apply {
             name = chapterName
             url = dotSafePath("/series/${encodePathSegment(chapterSeriesSlug)}/${encodePathSegment(chapterSlug)}")
-            chapter_number = chapterNumber
-            date_upload = parseDate(chapter.string("index_at"))
+            chapterNumber = number
+            dateUpload = parseDate(chapter.string("index_at"))
         }
     }
 

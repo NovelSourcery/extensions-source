@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.novelextension.en.chikari
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.setAltTitles
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -29,7 +29,7 @@ class NovelDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@NovelDto.title
-        thumbnail_url = coverUrl.takeIf { it.isNotEmpty() }
+        thumbnailUrl = coverUrl.takeIf { it.isNotEmpty() }
     }
 
     fun toSMangaDetails() = toSManga().apply {
@@ -51,11 +51,11 @@ class NovelDto(
             .joinToString()
             .takeIf { it.isNotEmpty() }
         status = when (this@NovelDto.status.lowercase()) {
-            "releasing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled", "canceled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "releasing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled", "canceled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         if (altTitles.isNotEmpty()) {
             setAltTitles(altTitles)

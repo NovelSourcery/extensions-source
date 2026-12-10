@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.en.freegoodnovel
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -30,9 +30,9 @@ abstract class FreeGoodNovel :
 
     private val apiUrl get() = "$baseUrl/api/collections"
 
-    override suspend fun getPopularManga(page: Int): MangasPage = fetchNovels(page, "-views", null)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchNovels(page, "-views", null)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchNovels(page, "-created", null)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchNovels(page, "-created", null)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val conditions = buildList {
@@ -78,7 +78,7 @@ abstract class FreeGoodNovel :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,

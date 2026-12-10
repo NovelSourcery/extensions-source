@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.chikari
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -37,9 +37,9 @@ abstract class Chikari :
 
     override val supportsFilterFetching = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = fetchNovelList(page, query = "", sort = "popular", adultMode = AdultMode.BOTH, filters = FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchNovelList(page, query = "", sort = "popular", adultMode = AdultMode.BOTH, filters = FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchNovelList(page, query = "", sort = "updated", adultMode = AdultMode.BOTH, filters = FilterList())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchNovelList(page, query = "", sort = "updated", adultMode = AdultMode.BOTH, filters = FilterList())
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val sort = filters.firstInstanceOrNull<SortFilter>()?.toUriPart() ?: "popular"
@@ -193,7 +193,7 @@ abstract class Chikari :
 
     override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/novels/${chapter.url}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -254,8 +254,8 @@ abstract class Chikari :
     private fun ChapterDto.toSChapter(slug: String) = SChapter.create().apply {
         url = "$slug/${formatNumber(number)}"
         name = title.ifEmpty { "Chapter ${formatNumber(number)}" }
-        chapter_number = number.toFloat()
-        date_upload = Instant.tryParse(createdAt)
+        chapterNumber = number.toFloat()
+        dateUpload = Instant.tryParse(createdAt)
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))

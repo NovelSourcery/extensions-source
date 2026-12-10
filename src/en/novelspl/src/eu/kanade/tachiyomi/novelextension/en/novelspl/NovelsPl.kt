@@ -2,17 +2,17 @@ package eu.kanade.tachiyomi.novelextension.en.novelspl
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import keiyoushi.utils.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.setAltTitles
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -40,9 +40,9 @@ abstract class NovelsPl :
 
     override fun Headers.Builder.configureHeaders(): Headers.Builder = set("User-Agent", USER_AGENT)
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(page, "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = browse(page, query)
 
@@ -66,7 +66,7 @@ abstract class NovelsPl :
         return SManga.create().apply {
             title = text()
             url = attr("abs:href").toHttpUrl().encodedPath.removePrefix("/novel/")
-            thumbnail_url = tooltip.selectFirst("img")?.attr("src")?.let { resolveDataPath(it) }
+            thumbnailUrl = tooltip.selectFirst("img")?.attr("src")?.let { resolveDataPath(it) }
         }
     }
 
@@ -74,7 +74,7 @@ abstract class NovelsPl :
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/novel/${manga.url}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -97,7 +97,7 @@ abstract class NovelsPl :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst(".panel-title")!!.text().removeSuffix("(Web Novel)").removeSuffix("(Light Novel)").trim()
-        thumbnail_url = doc.selectFirst(".imageCover img")?.let { resolveDataPath(it.attr("src")) }
+        thumbnailUrl = doc.selectFirst(".imageCover img")?.let { resolveDataPath(it.attr("src")) }
         author = doc.selectFirst("a[href^=/author/]")?.text()
         genre = doc.select("div[itemprop=genre] a.label").eachText().distinct().joinToString()
 
@@ -161,12 +161,12 @@ abstract class NovelsPl :
                 SChapter.create().apply {
                     name = link.text()
                     url = link.attr("abs:href").toHttpUrl().encodedPath
-                    chapter_number = order ?: -1f
-                    date_upload = row.select("td").lastOrNull()?.text()?.let { parseDate(it) } ?: 0L
+                    chapterNumber = order ?: -1f
+                    dateUpload = row.select("td").lastOrNull()?.text()?.let { parseDate(it) } ?: 0L
                 }
             }
             .distinctBy { it.url }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
     }
 
     private fun parseDate(date: String): Long = runCatching {

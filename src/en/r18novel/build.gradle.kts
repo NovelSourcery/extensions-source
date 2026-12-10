@@ -8,7 +8,6 @@ keiyoushi {
     name = "R18Novel"
     versionCode = 17
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         name = "R18Novel"
