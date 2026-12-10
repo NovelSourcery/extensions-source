@@ -22,11 +22,6 @@ class SearchResponse(
 )
 
 @Serializable
-class RecentResponse(
-    val data: List<NovelDto> = emptyList(),
-)
-
-@Serializable
 class TitleResponse(
     val novel: NovelDto,
 )
@@ -65,7 +60,7 @@ class NovelDto(
 
         setAltTitles(alternativeTitles.toStringList().filter { it != this@NovelDto.title })
         description = buildString {
-            description?.trim()?.let(::append)
+            this@NovelDto.description?.trim()?.let(::append)
             val stats = listOfNotNull(
                 rating?.ifBlank { null }?.let { "Content rating: $it" },
                 publisher?.ifBlank { null }?.let { "Publisher: $it" },
@@ -95,7 +90,7 @@ class ChapterDto(
 ) {
     val number get() = chapter.toString().removeSuffix(".0")
 
-    fun toSChapter(slug: String, locked: Boolean, multiLanguage: Boolean): SChapter = SChapter.create().apply {
+    fun toSChapter(slug: String, locked: Boolean, label: String?): SChapter = SChapter.create().apply {
         url = "/novel/$slug/$number?lang=$language"
         val base = "Chapter $number"
         val title = chapterTitle?.trim().orEmpty()
@@ -106,7 +101,7 @@ class ChapterDto(
         }
         chapter_number = chapter
         date_upload = uploadedAt ?: 0L
-        if (multiLanguage) scanlator = language.uppercase()
+        scanlator = label
     }
 }
 
@@ -142,19 +137,6 @@ class PasswordInfoResponse(
 class ChapterPassword(
     @SerialName("chapter_number") val chapterNumber: String? = null,
     val language: String? = null,
-)
-
-@Serializable
-class ChapterContentDto(
-    @SerialName("session_data") val sessionData: String? = null,
-    val content: String? = null,
-    val slug: String? = null,
-)
-
-@Serializable
-class ErrorDto(
-    val message: String? = null,
-    val error: String? = null,
 )
 
 // Legacy catalog (scraped by Lunar from NovelPhoenix, served from its own endpoints)
@@ -260,3 +242,57 @@ private fun String?.toStringList(): List<String> {
         split(",").map { it.trim() }
     }.filter { it.isNotBlank() }
 }
+
+@Serializable
+class VolumesResponse(
+    @SerialName("plan_fused") val planFused: Boolean = false,
+    val volumes: List<VolumeDto> = emptyList(),
+)
+
+@Serializable
+class VolumeDto(
+    val volume: Float,
+    @SerialName("volume_display") private val volumeDisplay: String? = null,
+    val language: String = "en",
+    @SerialName("is_coming_soon") val isComingSoon: Boolean = false,
+    @SerialName("kofi_locked") private val kofiLocked: Boolean = false,
+    @SerialName("points_price") private val pointsPrice: Double? = null,
+    @SerialName("is_donor_only") private val isDonorOnly: Boolean = false,
+    @SerialName("file_url") private val fileUrl: String? = null,
+    @SerialName("uploaded_at") val uploadedAt: Long? = null,
+) {
+    val number get() = volume.toString().removeSuffix(".0")
+    private val displayName get() = "Volume " + (volumeDisplay?.ifBlank { null } ?: number)
+
+    fun isLocked(planFused: Boolean) = !planFused && (kofiLocked || (pointsPrice ?: 0.0) > 0 || (isDonorOnly && fileUrl == null))
+
+    fun toSChapter(slug: String, locked: Boolean, numbered: Boolean, label: String?): SChapter = SChapter.create().apply {
+        url = "/novel/$slug/$number?lang=$language&volume=true"
+        name = (if (locked) "🔒 " else "") + displayName
+        chapter_number = if (numbered) volume else -1f
+        date_upload = uploadedAt ?: 0L
+        scanlator = label
+    }
+
+    // One entry per table of contents item, reading only that item's sections.
+    fun toSChapters(slug: String, toc: List<TocEntry>, label: String?): List<SChapter> = toc.map { entry ->
+        SChapter.create().apply {
+            url = "/novel/$slug/$number?lang=$language&volume=true&from=${entry.from}&to=${entry.to}"
+            name = "$displayName: ${entry.label}"
+            chapter_number = CHAPTER_NUMBER.find(entry.label)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+            date_upload = uploadedAt ?: 0L
+            scanlator = label
+        }
+    }.reversed()
+}
+
+@Serializable
+class VolumeToc(val sections: Int, val toc: List<TocItem>)
+
+@Serializable
+class TocItem(val label: String, val index: Int)
+
+@Serializable
+class TocEntry(val label: String, val from: Int, val to: Int)
+
+private val CHAPTER_NUMBER = Regex("""^chapter\s+(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
