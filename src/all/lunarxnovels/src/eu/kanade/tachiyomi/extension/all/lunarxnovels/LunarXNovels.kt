@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.novelextension.all.lunarxnovels
 
+import android.util.Base64
 import android.webkit.CookieManager
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
@@ -16,6 +17,7 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.utils.TURNSTILE_AREA
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -31,6 +33,7 @@ import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
 import java.net.URLDecoder
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @Source
@@ -145,20 +148,29 @@ abstract class LunarXNovels :
 
     private suspend fun fetchChapters(slug: String): List<SChapter> {
         val all = client.get("$API_URL/api/novels/chapters/$slug", Fetch.XHR).parseAs<ChapterListResponse>().chapters
-        // Same rule as the site: the legacy list is only used when Lunar has no chapters of its own.
-        if (all.isEmpty()) return fetchChapterlessNovel(slug)
+        val volumeInfo = client.get("$API_URL/api/novels/$slug/volumes", Fetch.XHR).parseAs<VolumesResponse>()
+        // Same rule as the site: the legacy list is only used when Lunar has nothing of its own.
+        if (all.isEmpty() && volumeInfo.volumes.isEmpty()) return fetchChapterlessNovel(slug)
 
         val chapters = all.filter { !it.isComingSoon && (lang == "all" || it.language == lang) }
-        if (chapters.isEmpty()) return emptyList()
-
-        val isLocked = fetchLockRule(slug, chapters)
+        val volumes = volumeInfo.volumes.filter { !it.isComingSoon && (lang == "all" || it.language == lang) }
         val showLocked = preferences.getBoolean(PREF_SHOW_LOCKED, false)
-        val multiLanguage = chapters.distinctBy { it.language }.size > 1
-        return chapters.sortedByDescending { it.chapter }
-            .mapNotNull { chapter ->
+        val multiLanguage = (chapters.map { it.language } + volumes.map { it.language }).distinct().size > 1
+
+        val chapterList = if (chapters.isEmpty()) {
+            emptyList()
+        } else {
+            val isLocked = fetchLockRule(slug, chapters)
+            chapters.sortedByDescending { it.chapter }.mapNotNull { chapter ->
                 val locked = isLocked(chapter)
                 if (locked && !showLocked) null else chapter.toSChapter(slug, locked, multiLanguage)
             }
+        }
+        val volumeList = volumes.sortedByDescending { it.volume }.mapNotNull { volume ->
+            val locked = volume.isLocked(volumeInfo.planFused)
+            if (locked && !showLocked) null else volume.toSChapter(slug, locked, multiLanguage, numbered = chapters.isEmpty())
+        }
+        return chapterList + volumeList
     }
 
     private suspend fun fetchChapterlessNovel(slug: String): List<SChapter> {
@@ -172,9 +184,6 @@ abstract class LunarXNovels :
             return emptyList()
         }
         if (code !in 200..299) throw Exception("HTTP error $code")
-
-        val volumes = client.get("$API_URL/api/novels/$slug/volumes", Fetch.XHR).parseAs<VolumesResponse>().volumes
-        if (volumes.isNotEmpty()) throw Exception("This novel only has EPUB volumes, read them on the site in WebView")
         return emptyList()
     }
 
@@ -248,7 +257,9 @@ abstract class LunarXNovels :
         val chapterUrl = (baseUrl + page.url).toHttpUrl()
         val (slug, number) = chapterUrl.pathSegments.takeLast(2)
         if (chapterUrl.queryParameter("lang") == null) return fetchLegacyContent(slug, number).toHtml()
-        return readerMutex.withLock { readChapter(chapterUrl.toString()) }
+        return readerMutex.withLock {
+            if (chapterUrl.queryParameter("volume") == "true") readVolume(chapterUrl.toString()) else cleanHtml(readChapter(chapterUrl.toString()))
+        }
     }
 
     // Chapter text is sealed with per-page seeds that keep changing, so let the site's own reader render it.
@@ -268,8 +279,44 @@ abstract class LunarXNovels :
                 }
             }
         }
+        return html
+    }
+
+    // EPUB volumes are sealed per item and decrypted by the site's book viewer, so read the sections it opens.
+    // The viewer is behind Turnstile, shown to the user when it doesn't pass by itself.
+    // Their text only reads right in the font the viewer loads, so it is captured to map the text back.
+    private suspend fun readVolume(volumeUrl: String): String {
+        var captchaPolls = 0
+        val result = runWebView<String>(VOLUME_TIMEOUT) {
+            injectAtDocumentStart(FONT_HOOK_SCRIPT, setOf(baseUrl))
+            loadUrl(volumeUrl)
+            poll(READER_POLL) {
+                evaluateJs(VOLUME_SCRIPT) { result ->
+                    val state = result.parseAs<String?>().orEmpty()
+                    when {
+                        state.startsWith(READER_DONE) -> resolve(state.removePrefix(READER_DONE))
+                        state.startsWith(READER_ERROR) -> reject(Exception(state.removePrefix(READER_ERROR)))
+                        state == READER_CAPTCHA && ++captchaPolls == CAPTCHA_GRACE_POLLS -> showToUser(TURNSTILE_AREA)
+                    }
+                }
+            }
+        }
+        val font = result.substringBefore('\n').takeIf { it.isNotEmpty() }
+            ?: throw Exception("LunarX did not load the volume font, open the volume in WebView")
+        return cleanHtml(result.substringAfter('\n'), TextFont(Base64.decode(font, Base64.DEFAULT)))
+    }
+
+    private fun cleanHtml(html: String, font: TextFont? = null): String {
         val body = Jsoup.parseBodyFragment(html).body()
-        body.select("*").forEach { element -> element.clearAttributes() }
+        body.select("*").forEach { element ->
+            val src = element.attr("src").takeIf { element.normalName() == "img" && it.isNotEmpty() }
+            element.clearAttributes()
+            src?.let { element.attr("src", it) }
+        }
+        if (font != null) {
+            body.allElements.forEach { element -> element.textNodes().forEach { it.text(font.decode(it.wholeText)) } }
+            body.select("p").filter { WATERMARK.matches(it.text()) }.forEach { it.remove() }
+        }
         return body.html()
     }
 
@@ -313,6 +360,87 @@ abstract class LunarXNovels :
         private val PARAGRAPH_BREAK = Regex("""\n\s*\n""")
         private val BOLD = Regex("""\*\*(.+?)\*\*""")
         private val READER_TIMEOUT = 45.seconds
+        private val VOLUME_TIMEOUT = 3.minutes
+        private const val CAPTCHA_GRACE_POLLS = 6
+        private const val READER_DONE = "done:"
+        private const val READER_CAPTCHA = "captcha"
+        private val WATERMARK = Regex("""\s*Read at Lunar\w*\. If you are reading this somewhere else, it was stolen\.\s*""", RegexOption.IGNORE_CASE)
+        private val FONT_HOOK_SCRIPT = """
+            (function() {
+                var NativeFontFace = window.FontFace;
+                if (!NativeFontFace || NativeFontFace.tdHooked) return;
+                function HookedFontFace(family, source, descriptors) {
+                    if (family === 'Geist Text' && source && typeof source !== 'string') {
+                        try {
+                            window.__tdTextFont = source.buffer ? source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) : source.slice(0);
+                        } catch (e) {}
+                    }
+                    return new NativeFontFace(family, source, descriptors);
+                }
+                HookedFontFace.prototype = NativeFontFace.prototype;
+                HookedFontFace.tdHooked = true;
+                window.FontFace = HookedFontFace;
+            })()
+        """.trimIndent()
+        private val VOLUME_SCRIPT = """
+            (function() {
+                var job = window.__tdVolume;
+                if (job) return job.error ? '$READER_ERROR' + job.error : job.done ? '$READER_DONE' + job.html : '';
+                var view = document.querySelector('foliate-view');
+                var sections = view && view.book && view.book.sections;
+                if (!sections || !sections.length) {
+                    return document.querySelector('iframe[src*="challenges.cloudflare.com"]') ? '$READER_CAPTCHA' : '';
+                }
+                job = window.__tdVolume = {};
+                var hidden = /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(\.0*)?\s*(;|$)|font-size\s*:\s*0(px|em|rem|%)?\s*(;|$)/i;
+                function dataUrl(url) {
+                    return fetch(url).then(function(r) { return r.blob(); }).then(function(blob) {
+                        return new Promise(function(resolve) {
+                            var reader = new FileReader();
+                            reader.onload = function() { resolve(reader.result); };
+                            reader.readAsDataURL(blob);
+                        });
+                    });
+                }
+                function parse(text) {
+                    var doc = new DOMParser().parseFromString(text, 'application/xhtml+xml');
+                    return doc.querySelector('parsererror') ? new DOMParser().parseFromString(text, 'text/html') : doc;
+                }
+                (async function() {
+                    var parts = [];
+                    for (var i = 0; i < sections.length; i++) {
+                        var section = sections[i];
+                        if (section.linear === 'no') continue;
+                        var doc = parse(await (await fetch(await section.load())).text());
+                        var body = doc.body || doc.querySelector('body');
+                        if (!body) continue;
+                        body.querySelectorAll('script, style, link, [aria-hidden="true"]').forEach(function(e) { e.remove(); });
+                        body.querySelectorAll('[style]').forEach(function(e) { if (hidden.test(e.getAttribute('style'))) e.remove(); });
+                        var images = Array.prototype.slice.call(body.querySelectorAll('img, image'));
+                        for (var j = 0; j < images.length; j++) {
+                            var image = images[j];
+                            var src = image.getAttribute('src') || image.getAttribute('href') || image.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+                            var target = image.closest('svg') || image;
+                            if (!src) { target.remove(); continue; }
+                            var img = doc.createElement('img');
+                            img.setAttribute('src', await dataUrl(src));
+                            target.replaceWith(img);
+                        }
+                        parts.push(body.innerHTML);
+                    }
+                    for (var wait = 0; !window.__tdTextFont && wait < 20; wait++) await new Promise(function(r) { setTimeout(r, 500); });
+                    var font = '';
+                    if (window.__tdTextFont) {
+                        var bytes = new Uint8Array(window.__tdTextFont);
+                        for (var k = 0; k < bytes.length; k += 8192) font += String.fromCharCode.apply(null, bytes.subarray(k, k + 8192));
+                        font = btoa(font);
+                    }
+                    job.html = font + '\n' + parts.join('');
+                    job.done = true;
+                })().catch(function(e) { job.error = String((e && e.message) || e); });
+                return '';
+            })()
+        """.trimIndent()
         private val READER_POLL = 750.milliseconds
         private const val READER_ERROR = "error:"
         private val READER_SCRIPT = """

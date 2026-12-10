@@ -245,5 +245,30 @@ private fun String?.toStringList(): List<String> {
 
 @Serializable
 class VolumesResponse(
-    val volumes: List<JsonElement> = emptyList(),
+    @SerialName("plan_fused") val planFused: Boolean = false,
+    val volumes: List<VolumeDto> = emptyList(),
 )
+
+@Serializable
+class VolumeDto(
+    val volume: Float,
+    @SerialName("volume_display") private val volumeDisplay: String? = null,
+    val language: String = "en",
+    @SerialName("is_coming_soon") val isComingSoon: Boolean = false,
+    @SerialName("kofi_locked") private val kofiLocked: Boolean = false,
+    @SerialName("points_price") private val pointsPrice: Double? = null,
+    @SerialName("is_donor_only") private val isDonorOnly: Boolean = false,
+    @SerialName("file_url") private val fileUrl: String? = null,
+    @SerialName("uploaded_at") private val uploadedAt: Long? = null,
+) {
+    fun isLocked(planFused: Boolean) = !planFused && (kofiLocked || (pointsPrice ?: 0.0) > 0 || (isDonorOnly && fileUrl == null))
+
+    fun toSChapter(slug: String, locked: Boolean, multiLanguage: Boolean, numbered: Boolean): SChapter = SChapter.create().apply {
+        val number = volume.toString().removeSuffix(".0")
+        url = "/novel/$slug/$number?lang=$language&volume=true"
+        name = (if (locked) "🔒 " else "") + "Volume " + (volumeDisplay?.ifBlank { null } ?: number)
+        chapter_number = if (numbered) volume else -1f
+        date_upload = uploadedAt ?: 0L
+        if (multiLanguage) scanlator = language.uppercase()
+    }
+}
