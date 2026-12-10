@@ -15,7 +15,6 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.RateLimitInterceptor
 import keiyoushi.network.fetch
 import keiyoushi.network.kind
-import keiyoushi.utils.SlugPath
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
@@ -23,6 +22,7 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.source.model.toCore
 import keiyoushi.source.model.toLib
+import keiyoushi.utils.SlugPath
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.jsonInstance
@@ -522,6 +522,11 @@ abstract class KeiSource : HttpSource() {
     open suspend fun getImageUrl(page: Page): String = throw UnsupportedOperationException("getImageUrl not implemented")
 
     final override suspend fun getImageUrl(page: LibPage): String = getImageUrl(page.toCore())
+
+    /** Returns the text of a novel page. Novel sources override this and implement [eu.kanade.tachiyomi.source.NovelSource]. */
+    open suspend fun fetchPageText(page: Page): String = throw UnsupportedOperationException("fetchPageText not implemented")
+
+    suspend fun fetchPageText(page: LibPage): String = fetchPageText(page.toCore())
 
     /**
      * How page images and the covers the app loads go out: [Fetch.IMAGE] sends the headers a browser sends for them;

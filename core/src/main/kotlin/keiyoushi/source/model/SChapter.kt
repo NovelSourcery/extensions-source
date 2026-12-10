@@ -13,6 +13,8 @@ class SChapter(
     var scanlator: String? = null,
     var dateUpload: Long = 0,
     var memo: JsonObject = JsonObject(emptyMap()),
+    var number: String? = null,
+    var volume: String? = null,
 ) {
 
     /** Stores [url] without its scheme and domain, so it survives a domain change. */

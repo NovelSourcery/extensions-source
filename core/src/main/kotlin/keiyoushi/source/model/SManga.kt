@@ -18,6 +18,7 @@ class SManga(
     var updateStrategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
     var memo: JsonObject = JsonObject(emptyMap()),
     var initialized: Boolean = false,
+    var altTitles: List<String> = emptyList(),
 ) {
 
     /** Stores [url] without its scheme and domain, so it survives a domain change. */
