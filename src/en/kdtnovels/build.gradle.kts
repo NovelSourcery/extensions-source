@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "KDT Novels"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
 
