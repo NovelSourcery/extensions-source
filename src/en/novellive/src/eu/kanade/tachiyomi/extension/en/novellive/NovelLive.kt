@@ -35,6 +35,9 @@ abstract class NovelLive : ReadNovelFull() {
 
     override fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/list/latest-novels/$page", headers)
 
+    // The theme selector also matches the disabled li.next on the last page.
+    override fun popularMangaNextPageSelector() = "li.next:not(.disabled)"
+
     override fun popularMangaSelector() = "div.ul-list1 div.li-row, div.li-row"
 
     // Base picks the cover anchor first (matches a.cover/a[title] earlier in DOM) -> empty title.
