@@ -60,7 +60,7 @@ class NovelDto(
 
         setAltTitles(alternativeTitles.toStringList().filter { it != this@NovelDto.title })
         description = buildString {
-            description?.trim()?.let(::append)
+            this@NovelDto.description?.trim()?.let(::append)
             val stats = listOfNotNull(
                 rating?.ifBlank { null }?.let { "Content rating: $it" },
                 publisher?.ifBlank { null }?.let { "Publisher: $it" },
