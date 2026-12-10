@@ -22,6 +22,7 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
+import keiyoushi.utils.toJsonString
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -156,6 +157,12 @@ abstract class LunarXNovels :
         val volumes = volumeInfo.volumes.filter { !it.isComingSoon && (lang == "all" || it.language == lang) }
         val showLocked = preferences.getBoolean(PREF_SHOW_LOCKED, false)
         val multiLanguage = (chapters.map { it.language } + volumes.map { it.language }).distinct().size > 1
+        // Novels with both kinds tag them, so either can be filtered out by scanlator.
+        val mixed = chapters.isNotEmpty() && volumes.isNotEmpty()
+        fun label(language: String, kind: String) = listOfNotNull(
+            language.uppercase().takeIf { multiLanguage },
+            kind.takeIf { mixed },
+        ).joinToString(" ").ifEmpty { null }
 
         val chapterList = if (chapters.isEmpty()) {
             emptyList()
@@ -163,14 +170,51 @@ abstract class LunarXNovels :
             val isLocked = fetchLockRule(slug, chapters)
             chapters.sortedByDescending { it.chapter }.mapNotNull { chapter ->
                 val locked = isLocked(chapter)
-                if (locked && !showLocked) null else chapter.toSChapter(slug, locked, multiLanguage)
+                if (locked && !showLocked) null else chapter.toSChapter(slug, locked, label(chapter.language, WEB_LABEL))
             }
         }
-        val volumeList = volumes.sortedByDescending { it.volume }.mapNotNull { volume ->
+        val volumeList = volumes.sortedByDescending { it.volume }.flatMap { volume ->
             val locked = volume.isLocked(volumeInfo.planFused)
-            if (locked && !showLocked) null else volume.toSChapter(slug, locked, multiLanguage, numbered = chapters.isEmpty())
+            val label = label(volume.language, EPUB_LABEL)
+            when {
+                locked && !showLocked -> emptyList()
+                locked -> listOf(volume.toSChapter(slug, locked = true, numbered = chapters.isEmpty(), label = label))
+                else -> volumeToc(slug, volume)?.let { volume.toSChapters(slug, it, label) }
+                    ?: listOf(volume.toSChapter(slug, locked = false, numbered = chapters.isEmpty(), label = label))
+            }
         }
         return chapterList + volumeList
+    }
+
+    // Reading a whole volume at once runs into the site's per-item budget, after which it serves watermark lines,
+    // so each volume is split by its table of contents. That takes opening the viewer once, cached per upload.
+    private suspend fun volumeToc(slug: String, volume: VolumeDto): List<TocEntry>? {
+        val key = "toc_${slug}_${volume.language}_${volume.number}_${volume.uploadedAt}"
+        preferences.getString(key, null)?.let { return it.parseAs<List<TocEntry>>() }
+        val toc = runCatching {
+            readerMutex.withLock { readToc("$baseUrl/novel/$slug/${volume.number}?lang=${volume.language}&volume=true") }
+        }.getOrNull() ?: return null
+        val items = toc.toc.sortedBy { it.index }.distinctBy { it.index }.filter { it.index < toc.sections }
+        if (items.isEmpty()) return null
+        val entries = items.mapIndexed { i, item -> TocEntry(item.label, item.index, items.getOrNull(i + 1)?.index ?: toc.sections) }
+        preferences.edit().putString(key, entries.toJsonString()).apply()
+        return entries
+    }
+
+    private suspend fun readToc(volumeUrl: String): VolumeToc {
+        var captchaPolls = 0
+        return runWebView(VOLUME_TIMEOUT) {
+            loadUrl(volumeUrl)
+            poll(READER_POLL) {
+                evaluateJs(TOC_SCRIPT) { result ->
+                    val state = result.parseAs<String?>().orEmpty()
+                    when {
+                        state.startsWith(READER_DONE) -> resolve(state.removePrefix(READER_DONE).parseAs<VolumeToc>())
+                        state == READER_CAPTCHA && ++captchaPolls == CAPTCHA_GRACE_POLLS -> showToUser(TURNSTILE_AREA)
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun fetchChapterlessNovel(slug: String): List<SChapter> {
@@ -206,7 +250,7 @@ abstract class LunarXNovels :
                     lock.unit.startsWith("latest:") ->
                         chapter.chapter in newestFirst.take(lock.unit.substringAfter(':').toIntOrNull() ?: 0)
                     lock.unit.startsWith("ch:") -> lock.unit.removePrefix("ch:") == chapter.number
-                    // vol:* units only apply to EPUB volumes, which this source doesn't list.
+                    // vol:* units apply to EPUB volumes, whose own points_price is checked instead.
                     else -> false
                 }
             }
@@ -258,7 +302,7 @@ abstract class LunarXNovels :
         val (slug, number) = chapterUrl.pathSegments.takeLast(2)
         if (chapterUrl.queryParameter("lang") == null) return fetchLegacyContent(slug, number).toHtml()
         return readerMutex.withLock {
-            if (chapterUrl.queryParameter("volume") == "true") readVolume(chapterUrl.toString()) else cleanHtml(readChapter(chapterUrl.toString()))
+            if (chapterUrl.queryParameter("volume") == "true") readVolume(chapterUrl) else cleanHtml(readChapter(chapterUrl.toString()))
         }
     }
 
@@ -285,13 +329,16 @@ abstract class LunarXNovels :
     // EPUB volumes are sealed per item and decrypted by the site's book viewer, so read the sections it opens.
     // The viewer is behind Turnstile, shown to the user when it doesn't pass by itself.
     // Their text only reads right in the font the viewer loads, so it is captured to map the text back.
-    private suspend fun readVolume(volumeUrl: String): String {
+    private suspend fun readVolume(chapterUrl: HttpUrl): String {
+        val from = chapterUrl.queryParameter("from")?.toIntOrNull() ?: 0
+        val to = chapterUrl.queryParameter("to")?.toIntOrNull() ?: Int.MAX_VALUE
+        val volumeUrl = chapterUrl.newBuilder().removeAllQueryParameters("from").removeAllQueryParameters("to").build()
         var captchaPolls = 0
         val result = runWebView<String>(VOLUME_TIMEOUT) {
             injectAtDocumentStart(FONT_HOOK_SCRIPT, setOf(baseUrl))
-            loadUrl(volumeUrl)
+            loadUrl(volumeUrl.toString())
             poll(READER_POLL) {
-                evaluateJs(VOLUME_SCRIPT) { result ->
+                evaluateJs(volumeScript(from, to)) { result ->
                     val state = result.parseAs<String?>().orEmpty()
                     when {
                         state.startsWith(READER_DONE) -> resolve(state.removePrefix(READER_DONE))
@@ -364,6 +411,8 @@ abstract class LunarXNovels :
         private const val CAPTCHA_GRACE_POLLS = 6
         private const val READER_DONE = "done:"
         private const val READER_CAPTCHA = "captcha"
+        private const val EPUB_LABEL = "EPUB volume"
+        private const val WEB_LABEL = "Chapter"
         private val WATERMARK = Regex("""\s*Read at Lunar\w*\. If you are reading this somewhere else, it was stolen\.\s*""", RegexOption.IGNORE_CASE)
         private val FONT_HOOK_SCRIPT = """
             (function() {
@@ -382,7 +431,27 @@ abstract class LunarXNovels :
                 window.FontFace = HookedFontFace;
             })()
         """.trimIndent()
-        private val VOLUME_SCRIPT = """
+        private val TOC_SCRIPT = """
+            (function() {
+                var view = document.querySelector('foliate-view');
+                var book = view && view.book;
+                if (!book || !book.sections || !book.sections.length) {
+                    return document.querySelector('iframe[src*="challenges.cloudflare.com"]') ? '$READER_CAPTCHA' : '';
+                }
+                var toc = [];
+                (function walk(items) {
+                    (items || []).forEach(function(item) {
+                        var target = null;
+                        try { target = book.resolveHref(item.href); } catch (e) {}
+                        if (target && typeof target.index === 'number') toc.push({ label: (item.label || '').trim(), index: target.index });
+                        walk(item.subitems);
+                    });
+                })(book.toc);
+                return '$READER_DONE' + JSON.stringify({ sections: book.sections.length, toc: toc });
+            })()
+        """.trimIndent()
+
+        private fun volumeScript(from: Int, to: Int) = """
             (function() {
                 var job = window.__tdVolume;
                 if (job) return job.error ? '$READER_ERROR' + job.error : job.done ? '$READER_DONE' + job.html : '';
@@ -408,7 +477,7 @@ abstract class LunarXNovels :
                 }
                 (async function() {
                     var parts = [];
-                    for (var i = 0; i < sections.length; i++) {
+                    for (var i = $from; i < Math.min($to, sections.length); i++) {
                         var section = sections[i];
                         if (section.linear === 'no') continue;
                         var doc = parse(await (await fetch(await section.load())).text());
