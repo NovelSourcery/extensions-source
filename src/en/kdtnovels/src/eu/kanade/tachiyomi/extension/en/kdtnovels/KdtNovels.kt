@@ -17,6 +17,7 @@ import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.extractNextJs
@@ -24,15 +25,19 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
+import keiyoushi.utils.toJsonRequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.security.MessageDigest
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class KdtNovels :
@@ -43,6 +48,11 @@ abstract class KdtNovels :
     override val supportsLatest = false
 
     override val supportsFilterFetching = true
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(permits = 2, period = 1.seconds)
+
+    // Cloudflare blocks requests that send fetch metadata without a browser Accept-Language.
+    override fun Headers.Builder.configureHeaders(): Headers.Builder = set("Accept-Language", "en-US,en;q=0.9")
 
     private val preferences by getPreferencesLazy()
 
@@ -143,8 +153,9 @@ abstract class KdtNovels :
 
     override suspend fun fetchPageText(page: Page): String {
         val slug = chapterPath.slug(page.url.toHttpUrl().encodedPath)
-        // The reader page renders content client-side; the API wants a short-lived kdt_reader cookie
-        // that the session endpoint only issues to requests carrying browser fetch metadata.
+        // The reader API wants a kdt_reader cookie, issued for a ticket from the chapter page plus its proof of work.
+        val reader = client.get(page.url, headers, Fetch.DOCUMENT).asJsoup().extractNextJs<ReaderTicketDto>()
+            ?: throw Exception("Reader ticket not found on KDT Novels")
         val sessionHeaders = headersBuilder()
             .set("Origin", baseUrl)
             .set("Referer", page.url)
@@ -153,7 +164,9 @@ abstract class KdtNovels :
             .set("Sec-Fetch-Dest", "empty")
             .set("x-kdt-reader-bootstrap", "1")
             .build()
-        client.post("$baseUrl/api/reader/session/", sessionHeaders, Fetch.XHR, EMPTY_BODY)
+        val sessionBody = ReaderSessionDto(reader.slug, reader.ticket, solveProof(reader.challenge, reader.proofBits))
+            .toJsonRequestBody()
+        client.post("$baseUrl/api/reader/session/", sessionHeaders, Fetch.XHR, sessionBody)
 
         val apiHeaders = headersBuilder().set("Referer", page.url).set("Accept", "application/json").build()
         val response = client.get("$baseUrl/api/reader/chapter/$slug/", apiHeaders, Fetch.XHR, ensureSuccess = false)
@@ -171,6 +184,23 @@ abstract class KdtNovels :
             }
         }
         return (document.selectFirst("div.text-content") ?: document.body()).html()
+    }
+
+    private fun solveProof(challenge: String, bits: Int): Int {
+        val required = bits.coerceIn(0, 24)
+        if (required == 0) return 0
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (nonce in 0 until 5_000_000) {
+            if (digest.digest("kdt-reader/1:$challenge:$nonce".toByteArray()).hasLeadingZeroBits(required)) return nonce
+        }
+        throw Exception("Couldn't solve the KDT Novels reader check")
+    }
+
+    private fun ByteArray.hasLeadingZeroBits(bits: Int): Boolean {
+        val fullBytes = bits shr 3
+        for (i in 0 until fullBytes) if (this[i].toInt() != 0) return false
+        val rest = bits and 7
+        return rest == 0 || (this[fullBytes].toInt() and 0xFF) shr (8 - rest) == 0
     }
 
     override suspend fun fetchFilterData(): JsonElement {
@@ -218,7 +248,6 @@ abstract class KdtNovels :
         private const val PREF_SHOW_LOCKED = "show_locked_chapters"
         private const val COVER_SELECTOR = "button[aria-label*=\"view full size\"] img[src]"
         private val COUNT_SUFFIX_REGEX = Regex("""\s*\(\d+\)$""")
-        private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
     }
 }
 
@@ -256,6 +285,12 @@ private class FilterDataDto(
 
 @Serializable
 private class FilterOptionDto(val value: String, val name: String)
+
+@Serializable
+private class ReaderTicketDto(val slug: String, val ticket: String, val challenge: String, val proofBits: Int)
+
+@Serializable
+private class ReaderSessionDto(val slug: String, val ticket: String, val proof: Int)
 
 @Serializable
 private class ReaderChapterDto(
