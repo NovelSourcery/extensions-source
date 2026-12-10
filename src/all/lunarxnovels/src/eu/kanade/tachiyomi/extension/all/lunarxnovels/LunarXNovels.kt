@@ -11,7 +11,6 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
@@ -20,13 +19,19 @@ import keiyoushi.source.KeiSource
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
+import keiyoushi.utils.runWebView
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import org.jsoup.Jsoup
 import java.net.URLDecoder
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class LunarXNovels :
@@ -37,6 +42,8 @@ abstract class LunarXNovels :
     private val preferences by getPreferencesLazy()
 
     private val apiHost by lazy { API_URL.toHttpUrl().host }
+
+    private val readerMutex = Mutex()
 
     // Logging in through WebView stores the site's bearer token in an "Authorization" cookie;
     // forwarding it lets the API serve chapters the account has unlocked.
@@ -167,7 +174,7 @@ abstract class LunarXNovels :
         if (code !in 200..299) throw Exception("HTTP error $code")
 
         val volumes = client.get("$API_URL/api/novels/$slug/volumes", Fetch.XHR).parseAs<VolumesResponse>().volumes
-        if (volumes.isNotEmpty()) throw Exception("EPUB-only novel, not supported")
+        if (volumes.isNotEmpty()) throw Exception("This novel only has EPUB volumes, read them on the site in WebView")
         return emptyList()
     }
 
@@ -240,31 +247,30 @@ abstract class LunarXNovels :
     override suspend fun fetchPageText(page: Page): String {
         val chapterUrl = (baseUrl + page.url).toHttpUrl()
         val (slug, number) = chapterUrl.pathSegments.takeLast(2)
-        val language = chapterUrl.queryParameter("lang")
-        val content = if (language == null) fetchLegacyContent(slug, number) else fetchContent(chapterUrl, slug, number, language)
-        return content.toHtml()
+        if (chapterUrl.queryParameter("lang") == null) return fetchLegacyContent(slug, number).toHtml()
+        return readerMutex.withLock { readChapter(chapterUrl.toString()) }
     }
 
-    private suspend fun fetchContent(chapterUrl: HttpUrl, slug: String, number: String, language: String): String {
-        val seeds = LunarCrypto.extractSeeds(client.get(chapterUrl, Fetch.DOCUMENT).asJsoup())
-        val url = "$API_URL/api/novels/r".toHttpUrl().newBuilder()
-            .addPathSegment(LunarCrypto.mint(seeds, slug, number))
-            .addQueryParameter("language", language)
-            .build()
-
-        val response = client.get(url, Fetch.XHR, ensureSuccess = false)
-        if (!response.isSuccessful) {
-            val code = response.code
-            val error = runCatching { response.parseAs<ErrorDto>() }.getOrNull()
-            throw Exception(error?.message ?: error?.error ?: "HTTP $code")
+    // Chapter text is sealed with per-page seeds that keep changing, so let the site's own reader render it.
+    // The reader pads words with junk in hidden spans, which the script drops.
+    private suspend fun readChapter(chapterUrl: String): String {
+        var previous: String? = null
+        val html = runWebView<String>(READER_TIMEOUT) {
+            loadUrl(chapterUrl)
+            poll(READER_POLL) {
+                evaluateJs(READER_SCRIPT) { result ->
+                    val text = result.parseAs<String?>().orEmpty()
+                    when {
+                        text.startsWith(READER_ERROR) -> reject(Exception(text.removePrefix(READER_ERROR)))
+                        text.isNotEmpty() && text == previous -> resolve(text)
+                        else -> previous = text
+                    }
+                }
+            }
         }
-        val dto = response.parseAs<ChapterContentDto>()
-        // A response for slug "unknown" is the site's decoy for a token minted from stale seeds.
-        if (dto.slug == "unknown") throw Exception("Chapter token rejected, try again")
-
-        // The plain "content" field is a truncated preview; the full text is in session_data.
-        val full = dto.sessionData?.let { LunarCrypto.decryptSession(it, seeds).parseAs<ChapterContentDto>().content }
-        return full ?: throw Exception("Chapter content not found")
+        val body = Jsoup.parseBodyFragment(html).body()
+        body.select("*").forEach { element -> element.clearAttributes() }
+        return body.html()
     }
 
     private suspend fun fetchLegacyContent(slug: String, number: String): String {
@@ -306,5 +312,29 @@ abstract class LunarXNovels :
         private val AUTH_COOKIE = Regex("""(?:^|;\s*)Authorization=([^;]+)""")
         private val PARAGRAPH_BREAK = Regex("""\n\s*\n""")
         private val BOLD = Regex("""\*\*(.+?)\*\*""")
+        private val READER_TIMEOUT = 45.seconds
+        private val READER_POLL = 750.milliseconds
+        private const val READER_ERROR = "error:"
+        private val READER_SCRIPT = """
+            (function() {
+                var root = document.querySelector('div.leading-relaxed.select-none, div.max-w-4xl.mx-auto.select-none');
+                var paragraphs = root ? root.querySelectorAll('p') : [];
+                if (paragraphs.length) {
+                    Array.prototype.forEach.call(root.querySelectorAll('p *'), function(e) {
+                        var style = getComputedStyle(e);
+                        if (e.getAttribute('aria-hidden') === 'true' || parseFloat(style.fontSize) < 1 || style.display === 'none' ||
+                            style.visibility === 'hidden' || parseFloat(style.opacity) === 0) e.setAttribute('data-td-hidden', '');
+                    });
+                    return Array.prototype.map.call(paragraphs, function(p) {
+                        var copy = p.cloneNode(true);
+                        Array.prototype.forEach.call(copy.querySelectorAll('[data-td-hidden]'), function(e) { e.remove(); });
+                        return copy.outerHTML;
+                    }).join('');
+                }
+                var text = document.body ? document.body.innerText : '';
+                if (/Chapter content not available|Sign in to read this chapter/.test(text)) return '$READER_ERROR' + 'Chapter not available, open it in WebView';
+                return '';
+            })()
+        """.trimIndent()
     }
 }

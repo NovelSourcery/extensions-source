@@ -139,19 +139,6 @@ class ChapterPassword(
     val language: String? = null,
 )
 
-@Serializable
-class ChapterContentDto(
-    @SerialName("session_data") val sessionData: String? = null,
-    val content: String? = null,
-    val slug: String? = null,
-)
-
-@Serializable
-class ErrorDto(
-    val message: String? = null,
-    val error: String? = null,
-)
-
 // Legacy catalog (scraped by Lunar from NovelPhoenix, served from its own endpoints)
 
 @Serializable
