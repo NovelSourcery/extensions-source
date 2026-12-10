@@ -197,12 +197,13 @@ abstract class KdtNovels :
             .parseAs<ReaderChapterDto>()
     }
 
-    private fun solveProof(challenge: String, bits: Int): Int {
-        val required = bits.coerceIn(0, 32)
-        if (required == 0) return 0
+    private fun solveProof(challenge: String, bits: Int): Long {
+        if (bits <= 0) return 0
+        if (bits > MAX_PROOF_BITS) throw Exception("KDT Novels' reader check is too hard to solve on this device")
         val digest = MessageDigest.getInstance("SHA-256")
-        for (nonce in 0 until Int.MAX_VALUE) {
-            if (digest.digest("kdt-reader/1:$challenge:$nonce".toByteArray()).hasLeadingZeroBits(required)) return nonce
+        // 16 times the expected number of tries, missing a solution by then is practically impossible.
+        for (nonce in 0L until (1L shl (bits + 4))) {
+            if (digest.digest("kdt-reader/1:$challenge:$nonce".toByteArray()).hasLeadingZeroBits(bits)) return nonce
         }
         throw Exception("Couldn't solve the KDT Novels reader check")
     }
@@ -257,6 +258,7 @@ abstract class KdtNovels :
 
     companion object {
         private const val PREF_SHOW_LOCKED = "show_locked_chapters"
+        private const val MAX_PROOF_BITS = 28
         private const val COVER_SELECTOR = "button[aria-label*=\"view full size\"] img[src]"
         private val COUNT_SUFFIX_REGEX = Regex("""\s*\(\d+\)$""")
     }
@@ -301,7 +303,7 @@ private class FilterOptionDto(val value: String, val name: String)
 private class ReaderTicketDto(val slug: String, val ticket: String, val challenge: String, val proofBits: Int)
 
 @Serializable
-private class ReaderSessionDto(val slug: String, val ticket: String, val proof: Int)
+private class ReaderSessionDto(val slug: String, val ticket: String, val proof: Long)
 
 @Serializable
 private class ReaderChapterDto(
