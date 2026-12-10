@@ -22,10 +22,10 @@ dependencies {
     // :core targets the 1.6 lib line specifically for awaitSuccess - it doesn't touch
     // RefreshContext, so this is independent of what individual extensions compile against.
     compileOnly(libs.bundles.common)
-    compileOnly(libs.tachiyomi.lib.v16)
+    compileOnly(project(":stub"))
 
     testImplementation(libs.bundles.common)
-    testImplementation(libs.tachiyomi.lib.v16)
+    testImplementation(project(":stub"))
     testImplementation(libs.androidx.webkit)
     testImplementation(libs.junit)
 }

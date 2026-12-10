@@ -48,3 +48,16 @@ internal fun DependencyHandlerScope.ksp(dependencyNotation: ProjectDependency) {
 internal fun DependencyHandlerScope.lintChecks(dependencyNotation: ProjectDependency) {
     add("lintChecks", dependencyNotation)
 }
+
+@JvmName("testImplementationBundle")
+internal fun DependencyHandlerScope.testImplementation(dependencyNotation: Provider<ExternalModuleDependencyBundle>) {
+    add("testImplementation", dependencyNotation)
+}
+
+internal fun DependencyHandlerScope.testImplementation(dependencyNotation: Provider<MinimalExternalModuleDependency>) {
+    add("testImplementation", dependencyNotation)
+}
+
+internal fun DependencyHandlerScope.testImplementation(dependencyNotation: ProjectDependency) {
+    add("testImplementation", dependencyNotation)
+}

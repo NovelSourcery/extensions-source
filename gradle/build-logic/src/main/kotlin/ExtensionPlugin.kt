@@ -1,5 +1,6 @@
 import com.android.build.api.artifact.ScopedArtifact
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.attributes.BuildTypeAttr
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ScopedArtifacts
@@ -12,8 +13,9 @@ import io.github.keiyoushi.gradle.api.dsl.KeiyoushiThemeExtension
 import io.github.keiyoushi.gradle.internal.ExtensionMetadata
 import io.github.keiyoushi.gradle.internal.ResolvedSource
 import io.github.keiyoushi.gradle.internal.SourceMetadata
-import io.github.keiyoushi.gradle.internal.VALID_LIB_VERSIONS
+import io.github.keiyoushi.gradle.internal.EXTENSION_LIB_VERSION
 import io.github.keiyoushi.gradle.internal.computeSourceId
+import io.github.keiyoushi.gradle.internal.configureRuntimeConsumer
 import io.github.keiyoushi.gradle.internal.extensions.alias
 import io.github.keiyoushi.gradle.internal.extensions.compileOnly
 import io.github.keiyoushi.gradle.internal.extensions.implementation
@@ -22,7 +24,7 @@ import io.github.keiyoushi.gradle.internal.extensions.ksp
 import io.github.keiyoushi.gradle.internal.extensions.libs
 import io.github.keiyoushi.gradle.internal.extensions.lintChecks
 import io.github.keiyoushi.gradle.internal.extensions.plugins
-import io.github.keiyoushi.gradle.internal.extensionsLib
+import io.github.keiyoushi.gradle.internal.extensions.testImplementation
 import io.github.keiyoushi.gradle.internal.toMetadata
 import io.github.keiyoushi.gradle.tasks.ComputeContentHashTask
 import io.github.keiyoushi.gradle.tasks.CreateExtensionJarTask
@@ -32,11 +34,13 @@ import io.github.keiyoushi.gradle.tasks.SignExtensionJarTask
 import kotlinx.serialization.json.Json
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.attributes.Usage
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.create
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.findByType
+import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.property
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.withType
@@ -54,7 +58,6 @@ class ExtensionPlugin : Plugin<Project> {
         }
 
         val keiyoushi = extensions.create<KeiyoushiExtension>("keiyoushi")
-        keiyoushi.libVersion.convention("1.6")
         val dirSuffix = "${project.parent?.name}.${project.name}"
         val pkgName = keiyoushi.pkgName.orElse(dirSuffix)
 
@@ -73,6 +76,16 @@ class ExtensionPlugin : Plugin<Project> {
                     assets.directories.clear()
                     assets.directories.add("assets")
                 }
+                named("test") {
+                    kotlin.directories.clear()
+                    kotlin.directories.add("test")
+                    resources.directories.clear()
+                    resources.directories.add("test-resources")
+                }
+            }
+
+            testOptions {
+                unitTests.isReturnDefaultValues = true
             }
 
             lint {
@@ -121,26 +134,15 @@ class ExtensionPlugin : Plugin<Project> {
         }
 
         val versionCodeProvider = themeExtension.flatMap { themeKeiyoushi ->
-            val themeLib = themeKeiyoushi.libVersion.get()
-            val extLib = keiyoushi.libVersion.get()
-            check(themeLib == extLib) {
-                "Multisrc libVersion ($themeLib) and extension libVersion ($extLib) must match."
-            }
             themeKeiyoushi.baseVersionCode.zip(keiyoushi.versionCode) { base, ext -> base + ext }
         }.orElse(keiyoushi.versionCode)
 
-        val versionNameProvider = keiyoushi.libVersion.flatMap { libVersion ->
-            check(libVersion in VALID_LIB_VERSIONS) {
-                "libVersion $libVersion is not supported. Supported versions: $VALID_LIB_VERSIONS"
-            }
-            versionCodeProvider.map { "$libVersion.$it" }
-        }
+        val versionNameProvider = versionCodeProvider.map { "$EXTENSION_LIB_VERSION.$it" }
 
-        val androidVersionCodeProvider = keiyoushi.libVersion.flatMap { libVersion ->
-            versionCodeProvider.map { versionCode ->
-                libVersion.split(".").joinToString("") { it.padStart(2, '0') }.toInt().times(1000) + versionCode
-            }
-        }
+        val libVersionCode = EXTENSION_LIB_VERSION.split(".").joinToString("") { it.padStart(2, '0') }.toInt()
+        val androidVersionCodeProvider = versionCodeProvider.map { libVersionCode * 1000 + it }
+
+        configureRuntimeConsumer(provider { "eu.kanade.tachiyomi.novelextension.$dirSuffix" })
 
         val themeDeeplinks = themeExtension
             .flatMap { it.deeplinks }
@@ -160,7 +162,7 @@ class ExtensionPlugin : Plugin<Project> {
             this.filters.set(deeplinksProvider)
             this.extensionName.set(keiyoushi.name)
             this.contentWarning.set(keiyoushi.contentWarning)
-            this.extensionLib.set(keiyoushi.libVersion)
+            this.extensionLib.set(EXTENSION_LIB_VERSION)
         }
 
         val sourceInfoTask = tasks.register<GenerateSourceInfoTask>("generateSourceInfo") {
@@ -178,6 +180,11 @@ class ExtensionPlugin : Plugin<Project> {
             isCanBeConsumed = false
             isCanBeResolved = true
             extendsFrom(configurations.getByName("compileOnly"))
+            // Selects the variant of project dependencies such as :stub
+            attributes {
+                attribute(BuildTypeAttr.ATTRIBUTE, objects.named("release"))
+                attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_API))
+            }
         }
 
         val signingConfig = extensions.getByType(ApplicationExtension::class.java).signingConfigs
@@ -259,9 +266,13 @@ class ExtensionPlugin : Plugin<Project> {
             addProvider("implementation", keiyoushi.theme.map { project(":lib-multisrc:$it") })
             implementation(project(":core"))
             compileOnly(libs.bundles.common)
-            compileOnly(keiyoushi.libVersion.flatMap { libs.extensionsLib(it) })
+            compileOnly(project(":stub"))
             ksp(project(":compiler"))
             lintChecks(project(":lint-rules"))
+
+            testImplementation(libs.bundles.common)
+            testImplementation(project(":stub"))
+            testImplementation(libs.junit)
         }
 
         afterEvaluate {
@@ -302,7 +313,6 @@ class ExtensionPlugin : Plugin<Project> {
             }
             // Proto keiyoushi.gradle.api.ContentWarning: UNSPECIFIED=0, SAFE=1, MIXED=2, NSFW=3 (enum ordinal + 1).
             val contentWarningOrdinal = keiyoushi.contentWarning.get().ordinal + 1
-            val libVersionValue = keiyoushi.libVersion.get()
 
             val sourceInfoJsonProvider = androidVersionCodeProvider.zip(versionNameProvider, ::Pair).zip(contentHash) { (code, name), hash ->
                 Json.encodeToString(
@@ -315,7 +325,7 @@ class ExtensionPlugin : Plugin<Project> {
                         name = extName,
                         versionCode = code,
                         versionName = name,
-                        extensionLib = libVersionValue,
+                        extensionLib = EXTENSION_LIB_VERSION,
                         contentWarning = contentWarningOrdinal,
                         sources = sourceInfos,
                         contentHash = hash,

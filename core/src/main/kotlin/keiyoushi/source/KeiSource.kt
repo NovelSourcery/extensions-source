@@ -5,11 +5,6 @@ import com.squareup.zstd.okio.zstdCompress
 import com.squareup.zstd.okio.zstdDecompress
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
 import keiyoushi.network.BaseUrlFetchInterceptor
 import keiyoushi.network.BrowserCallInterceptor
@@ -21,12 +16,21 @@ import keiyoushi.network.RateLimitInterceptor
 import keiyoushi.network.fetch
 import keiyoushi.network.kind
 import keiyoushi.utils.SlugPath
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.toCore
+import keiyoushi.source.model.toLib
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.jsonInstance
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -55,6 +59,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
+import eu.kanade.tachiyomi.source.model.MangasPage as LibMangasPage
+import eu.kanade.tachiyomi.source.model.Page as LibPage
+import eu.kanade.tachiyomi.source.model.SChapter as LibSChapter
+import eu.kanade.tachiyomi.source.model.SManga as LibSManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate as LibSMangaUpdate
 
 private val BASE_URL_FETCH_TIMEOUT = 10.seconds
 
@@ -205,7 +214,9 @@ abstract class KeiSource : HttpSource() {
      * @param page The page number to retrieve.
      * @return A [MangasPage] containing the list of manga and whether there is a next page.
      */
-    abstract override suspend fun getPopularManga(page: Int): MangasPage
+    abstract suspend fun getPopularMangaList(page: Int): MangasPage
+
+    final override suspend fun getPopularManga(page: Int): LibMangasPage = getPopularMangaList(page).toLib()
 
     /**
      * Whether the source supports fetching a list of latest manga updates.
@@ -218,7 +229,9 @@ abstract class KeiSource : HttpSource() {
      * @param page The page number to retrieve.
      * @return A [MangasPage] containing the list of updated manga and whether there is a next page.
      */
-    abstract override suspend fun getLatestUpdates(page: Int): MangasPage
+    abstract suspend fun getLatestMangaList(page: Int): MangasPage
+
+    final override suspend fun getLatestUpdates(page: Int): LibMangasPage = getLatestMangaList(page).toLib()
 
     /**
      * Fetches a page of manga matching the query and filters.
@@ -237,7 +250,7 @@ abstract class KeiSource : HttpSource() {
      * @param url The [HttpUrl] of the manga.
      * @return The [SManga] details if resolved successfully, or null.
      */
-    protected open suspend fun getMangaByUrl(url: HttpUrl): SManga? = throw Exception("getMangaByUrl not implemented")
+    protected open suspend fun getMangaByUrl(url: HttpUrl): SManga? = throw UnsupportedOperationException("getMangaByUrl not implemented")
 
     /**
      * Fetches a page of manga list from given url.
@@ -253,12 +266,12 @@ abstract class KeiSource : HttpSource() {
         return MangasPage(listOfNotNull(manga), hasNextPage = false)
     }
 
-    final override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
+    final override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): LibMangasPage {
         query.toHttpUrlOrNull()?.also { url ->
-            return getMangasByUrl(url, page)
+            return getMangasByUrl(url, page).toLib()
         }
 
-        return getSearchMangaList(page, query, filters)
+        return getSearchMangaList(page, query, filters).toLib()
     }
 
     private val filterFetchInFlight = AtomicBoolean(false)
@@ -407,7 +420,7 @@ abstract class KeiSource : HttpSource() {
      * @param fetchDetails Whether to include updated manga details.
      * @param fetchChapters Whether to include available chapters.
      */
-    abstract suspend fun fetchMangaUpdate(
+    abstract suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -417,23 +430,28 @@ abstract class KeiSource : HttpSource() {
     private val updatesInFlight = ConcurrentHashMap<String, Boolean>()
 
     final override suspend fun getMangaUpdate(
-        manga: SManga,
-        chapters: List<SChapter>,
+        manga: LibSManga,
+        chapters: List<LibSChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate {
+    ): LibSMangaUpdate {
         check(fetchDetails || fetchChapters) { "getMangaUpdate called with nothing to fetch (fetchDetails=false, fetchChapters=false)" }
 
         val key = manga.url
         check(updatesInFlight.putIfAbsent(key, true) == null) { "getMangaUpdate must not be called concurrently for same manga" }
 
         try {
-            val update = fetchMangaUpdate(manga, chapters, fetchDetails, fetchChapters)
+            val update = getMangaUpdate(manga.toCore(), chapters.map { it.toCore() }, fetchDetails, fetchChapters)
 
-            return SMangaUpdate(
-                manga = update.manga.apply { initialized = true },
-                chapters = update.chapters,
-            )
+            return coroutineScope {
+                val details = async { update.manga() }
+                val chapterList = async { update.chapters() }
+
+                LibSMangaUpdate(
+                    manga = details.await().apply { initialized = true }.toLib(),
+                    chapters = chapterList.await().map { it.toLib() },
+                )
+            }
         } finally {
             updatesInFlight.remove(key)
         }
@@ -452,13 +470,27 @@ abstract class KeiSource : HttpSource() {
     }
 
     /**
+     * Fetches a list of related manga for the specified manga.
+     *
+     * Only works on Komikku
+     *
+     * @param manga The reference manga.
+     * @return A list of related [SManga].
+     */
+    open suspend fun getRelatedMangaList(manga: SManga): List<SManga> = emptyList()
+
+    final override suspend fun fetchRelatedMangaList(manga: LibSManga): List<LibSManga> = getRelatedMangaList(manga.toCore()).map { it.toLib() }
+
+    /**
      * Returns the absolute web URL for the provided manga.
      * Used for the WebView ("Open in WebView") and sharing features.
      *
      * @param manga The manga.
      * @return The absolute URL of the manga.
      */
-    override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url
+    open fun getMangaUrl(manga: SManga): String = baseUrl + manga.url
+
+    final override fun getMangaUrl(manga: LibSManga): String = getMangaUrl(manga.toCore())
 
     /**
      * Returns the absolute web URL for the provided chapter.
@@ -467,7 +499,9 @@ abstract class KeiSource : HttpSource() {
      * @param chapter The chapter.
      * @return The absolute URL of the chapter.
      */
-    override fun getChapterUrl(chapter: SChapter): String = baseUrl + chapter.url
+    open fun getChapterUrl(chapter: SChapter): String = baseUrl + chapter.url
+
+    final override fun getChapterUrl(chapter: LibSChapter): String = getChapterUrl(chapter.toCore())
 
     /**
      * Get the list of pages a chapter has. Pages should be returned
@@ -476,7 +510,18 @@ abstract class KeiSource : HttpSource() {
      * @param chapter the chapter.
      * @return the pages for the chapter.
      */
-    abstract override suspend fun getPageList(chapter: SChapter): List<Page>
+    abstract suspend fun getPageList(chapter: SChapter): List<Page>
+
+    final override suspend fun getPageList(chapter: LibSChapter): List<LibPage> = getPageList(chapter.toCore()).map { it.toLib() }
+
+    /**
+     * Returns the image url for [page]. Only called when [Page.imageUrl] is null.
+     *
+     * @param page the page whose image url has to be fetched.
+     */
+    open suspend fun getImageUrl(page: Page): String = throw UnsupportedOperationException("getImageUrl not implemented")
+
+    final override suspend fun getImageUrl(page: LibPage): String = getImageUrl(page.toCore())
 
     /**
      * How page images and the covers the app loads go out: [Fetch.IMAGE] sends the headers a browser sends for them;
@@ -495,8 +540,8 @@ abstract class KeiSource : HttpSource() {
         .headers(headers)
         .build()
 
-    final override fun imageRequest(page: Page): Request {
-        val request = getImageRequest(page)
+    final override fun imageRequest(page: LibPage): Request {
+        val request = getImageRequest(page.toCore())
         val image = request.kind == null && request.method == "GET"
         return if (image) request.newBuilder().fetch(imageFetch).build() else request
     }
