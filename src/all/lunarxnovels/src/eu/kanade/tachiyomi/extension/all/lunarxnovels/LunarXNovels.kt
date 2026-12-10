@@ -23,6 +23,7 @@ import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
 import keiyoushi.utils.toJsonString
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -189,15 +190,19 @@ abstract class LunarXNovels :
     // Reading a whole volume at once runs into the site's per-item budget, after which it serves watermark lines,
     // so each volume is split by its table of contents. That takes opening the viewer once, cached per upload.
     private suspend fun volumeToc(slug: String, volume: VolumeDto): List<TocEntry>? {
-        val key = "toc_${slug}_${volume.language}_${volume.number}_${volume.uploadedAt}"
-        preferences.getString(key, null)?.let { return it.parseAs<List<TocEntry>>() }
-        val toc = runCatching {
+        val key = volume.uploadedAt?.let { "toc_${slug}_${volume.language}_${volume.number}_$it" }
+        key?.let { preferences.getString(it, null) }?.let { return it.parseAs<List<TocEntry>>() }
+        val toc = try {
             readerMutex.withLock { readToc("$baseUrl/novel/$slug/${volume.number}?lang=${volume.language}&volume=true") }
-        }.getOrNull() ?: return null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
         val items = toc.toc.sortedBy { it.index }.distinctBy { it.index }.filter { it.index < toc.sections }
         if (items.isEmpty()) return null
         val entries = items.mapIndexed { i, item -> TocEntry(item.label, item.index, items.getOrNull(i + 1)?.index ?: toc.sections) }
-        preferences.edit().putString(key, entries.toJsonString()).apply()
+        key?.let { preferences.edit().putString(it, entries.toJsonString()).apply() }
         return entries
     }
 
@@ -354,11 +359,14 @@ abstract class LunarXNovels :
     }
 
     private fun cleanHtml(html: String, font: TextFont? = null): String {
-        val body = Jsoup.parseBodyFragment(html).body()
+        val body = Jsoup.parseBodyFragment(html, baseUrl).body()
+        body.select("script, style, iframe, object, embed, noscript").remove()
         body.select("*").forEach { element ->
             val src = element.attr("src").takeIf { element.normalName() == "img" && it.isNotEmpty() }
+            val href = element.absUrl("href").takeIf { element.normalName() == "a" && it.startsWith("http") }
             element.clearAttributes()
             src?.let { element.attr("src", it) }
+            href?.let { element.attr("href", it) }
         }
         if (font != null) {
             body.allElements.forEach { element -> element.textNodes().forEach { it.text(font.decode(it.wholeText)) } }
