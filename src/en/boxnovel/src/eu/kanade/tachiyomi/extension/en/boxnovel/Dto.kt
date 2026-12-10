@@ -7,8 +7,8 @@ import kotlin.time.Instant
 
 @Serializable
 class ChaptersResponse(
-    val total: Int = 0,
-    val chapters: List<ChapterDto> = emptyList(),
+    val total: Int,
+    val chapters: List<ChapterDto>,
 )
 
 @Serializable
@@ -20,7 +20,8 @@ class ChapterDto(
     private val publishedAt: String? = null,
 ) {
     fun toSChapter(novelSlug: String) = SChapter.create().apply {
-        url = "$novelSlug/$slug"
+        // The old Madara source stored the site path, keeping it matches chapters already in libraries.
+        url = "/read/$novelSlug/$slug/"
         name = chapterName()
         chapter_number = chapterNumber ?: -1f
         date_upload = Instant.tryParse(publishedAt)

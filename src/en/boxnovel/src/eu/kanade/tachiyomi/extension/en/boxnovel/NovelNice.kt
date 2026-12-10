@@ -93,7 +93,7 @@ abstract class NovelNice :
     ): SMangaUpdate = coroutineScope {
         val details = if (fetchDetails) async { parseDetails(client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()) } else null
         val updatedChapters = if (fetchChapters) fetchChapterList(manga.slug()) else chapters
-        SMangaUpdate(details?.await() ?: manga, updatedChapters)
+        SMangaUpdate(details?.await()?.apply { url = manga.url } ?: manga, updatedChapters)
     }
 
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
@@ -123,26 +123,31 @@ abstract class NovelNice :
 
     private suspend fun fetchChapterList(slug: String): List<SChapter> = buildList {
         var page = 1
-        while (true) {
+        while (page <= MAX_CHAPTER_PAGES) {
             val url = "$baseUrl/api/novels/$slug/chapters".toHttpUrl().newBuilder()
                 .addQueryParameter("page", page.toString())
                 .addQueryParameter("limit", CHAPTER_PAGE_SIZE.toString())
                 .addQueryParameter("sort", "desc")
                 .build()
             val response = client.get(url, Fetch.XHR).parseAs<ChaptersResponse>()
+            if (response.chapters.isEmpty()) break
             response.chapters.mapTo(this) { it.toSChapter(slug) }
             if (response.chapters.size < CHAPTER_PAGE_SIZE || size >= response.total) break
             page++
         }
     }
 
-    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/read/${chapter.url.trim('/').removePrefix("read/")}"
+    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/read/${chapter.url.trim('/').removePrefix("read/").removePrefix("novel/")}"
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, getChapterUrl(chapter)))
 
     override suspend fun fetchPageText(page: Page): String {
         val content = client.get(page.url, Fetch.DOCUMENT).asJsoup().selectFirst(".chapter-prose")
             ?: throw Exception("Chapter content not found")
+        content.select("script, style, iframe, object, embed").remove()
+        content.select("*").forEach { element ->
+            element.attributes().map { it.key }.filter { it.startsWith("on", ignoreCase = true) }.forEach(element::removeAttr)
+        }
         // Older imported chapters keep their text as newline separated lines inside .cha-words instead of <p> tags.
         val paragraphs = content.selectFirst(".cha-words")?.let(::lineParagraphs)
             ?: content.select("p").map { it.outerHtml() to it.text() }
@@ -186,6 +191,9 @@ abstract class NovelNice :
     companion object {
         // The chapters endpoint caps limit at 200.
         private const val CHAPTER_PAGE_SIZE = 200
+
+        // 100k chapters, far past any novel on the site, in case the total never adds up.
+        private const val MAX_CHAPTER_PAGES = 500
         private val LINE_BREAK = Regex("""\s*\n\s*""")
 
         // BoxNovel links used /novel/ before the site moved to novelnice.com.
