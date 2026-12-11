@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Light Novel Translations"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.SAFE
 
     source {

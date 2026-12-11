@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Novel Phoenix"
-    versionCode = 17
+    versionCode = 18
     contentWarning = ContentWarning.SAFE
 
     source {

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Konkon"
-    versionCode = 10
+    versionCode = 11
     contentWarning = ContentWarning.NSFW
 
     source {

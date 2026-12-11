@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Galaxy Novels"
-    versionCode = 14
+    versionCode = 15
     contentWarning = ContentWarning.SAFE
 
     source {

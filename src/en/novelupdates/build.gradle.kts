@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Novel Updates"
-    versionCode = 21
+    versionCode = 22
     contentWarning = ContentWarning.SAFE
 
     source {

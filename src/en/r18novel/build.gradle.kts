@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "R18Novel"
-    versionCode = 17
+    versionCode = 18
     contentWarning = ContentWarning.NSFW
 
     source {

@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "LightNovelPlus"
     pkgName = "en.lightnovelplus"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.MIXED
 
     listOf("en", "id").forEach { language ->

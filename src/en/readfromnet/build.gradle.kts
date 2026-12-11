@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "ReadFromNet"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.SAFE
 
     source {

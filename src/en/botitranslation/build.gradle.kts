@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "BotiTranslation"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.SAFE
 
     source {

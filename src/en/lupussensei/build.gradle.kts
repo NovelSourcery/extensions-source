@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Lupus-sensei Translations"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
 
     source {

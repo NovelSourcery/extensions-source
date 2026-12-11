@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Fenrirealm"
-    versionCode = 18
+    versionCode = 19
     contentWarning = ContentWarning.SAFE
 
     source {

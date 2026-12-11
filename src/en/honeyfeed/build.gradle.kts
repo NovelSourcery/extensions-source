@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Honeyfeed"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.SAFE
 
     source {

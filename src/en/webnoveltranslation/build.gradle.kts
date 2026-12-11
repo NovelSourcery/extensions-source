@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "WNTL"
-    versionCode = 12
+    versionCode = 13
     contentWarning = ContentWarning.SAFE
 
     source {

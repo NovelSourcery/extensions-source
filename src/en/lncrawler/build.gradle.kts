@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "LnCrawler"
-    versionCode = 11
+    versionCode = 12
     contentWarning = ContentWarning.SAFE
 
     source {

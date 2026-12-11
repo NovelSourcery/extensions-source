@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "WordExcerpt"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.SAFE
 
     source {

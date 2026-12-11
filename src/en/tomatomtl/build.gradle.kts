@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "TomatoMTL"
-    versionCode = 16
+    versionCode = 17
     contentWarning = ContentWarning.SAFE
 
     source {

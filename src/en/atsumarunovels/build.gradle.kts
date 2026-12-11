@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Atsumaru Novels"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.MIXED
 
     source {
