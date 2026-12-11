@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "KDT Novels"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.MIXED
 
     source {

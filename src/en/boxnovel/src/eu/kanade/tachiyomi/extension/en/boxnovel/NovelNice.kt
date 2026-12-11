@@ -2,17 +2,17 @@ package eu.kanade.tachiyomi.novelextension.en.boxnovel
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.async
@@ -34,9 +34,9 @@ abstract class NovelNice :
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(permits = 3, period = 1.seconds)
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getListing(page, sort = "views")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getListing(page, sort = "views")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getListing(page, sort = "latest")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getListing(page, sort = "latest")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = getListing(
         page = page,
@@ -67,7 +67,7 @@ abstract class NovelNice :
             SManga.create().apply {
                 url = slug
                 title = card.selectFirst("h3")?.text() ?: card.selectFirst("img")!!.attr("alt")
-                thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = card.selectFirst("img")?.absUrl("src")
             }
         }.distinctBy { it.url }
         val hasNextPage = document.selectFirst("main a[href*=page=${page + 1}]:containsOwn(Next)") != null
@@ -85,7 +85,7 @@ abstract class NovelNice :
         return parseDetails(client.get("$baseUrl/read/$slug", Fetch.DOCUMENT).asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -99,7 +99,7 @@ abstract class NovelNice :
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
         val main = document.selectFirst("main") ?: document
         title = main.selectFirst("h1")!!.text()
-        thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
+        thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
             ?: main.selectFirst("img")?.absUrl("src")
         author = main.select("a[href^=/novel-author/]").map { it.text() }.filter { it.isNotBlank() }.distinct()
             .joinToString().takeIf { it.isNotEmpty() }
@@ -109,10 +109,10 @@ abstract class NovelNice :
         // Stats are value/label pairs: <div>Ongoing</div><div>Status</div>
         val statusText = main.select("div:matchesOwn(^Status$)").firstNotNullOfOrNull { it.previousElementSibling()?.text() }
         status = when (statusText?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus", "on hold" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus", "on hold" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
 
         description = main.selectFirst("h2:matchesOwn(^Synopsis$) + div")?.let { synopsis ->
