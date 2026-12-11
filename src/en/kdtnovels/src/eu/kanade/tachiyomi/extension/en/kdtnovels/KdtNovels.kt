@@ -26,9 +26,12 @@ import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.toJsonRequestBody
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import okhttp3.CacheControl
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -55,6 +58,8 @@ abstract class KdtNovels :
     override fun Headers.Builder.configureHeaders(): Headers.Builder = set("Accept-Language", "en-US,en;q=0.9")
 
     private val preferences by getPreferencesLazy()
+
+    private val readerMutex = Mutex()
 
     private val mangaPath = SlugPath("/series/", "/")
     private val chapterPath = SlugPath("/", "/")
@@ -115,6 +120,7 @@ abstract class KdtNovels :
     }
 
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
+        document.select("noscript").remove()
         title = document.selectFirst("h1")!!.text()
         thumbnail_url = decodeImgSrc(document.selectFirst(COVER_SELECTOR)?.attr("src"))
 
@@ -153,24 +159,8 @@ abstract class KdtNovels :
 
     override suspend fun fetchPageText(page: Page): String {
         val slug = chapterPath.slug(page.url.toHttpUrl().encodedPath)
-        // The reader API wants a kdt_reader cookie, issued for a ticket from the chapter page plus its proof of work.
-        val reader = client.get(page.url, headers, Fetch.DOCUMENT).asJsoup().extractNextJs<ReaderTicketDto>()
-            ?: throw Exception("Reader ticket not found on KDT Novels")
-        val sessionHeaders = headersBuilder()
-            .set("Origin", baseUrl)
-            .set("Referer", page.url)
-            .set("Sec-Fetch-Site", "same-origin")
-            .set("Sec-Fetch-Mode", "cors")
-            .set("Sec-Fetch-Dest", "empty")
-            .set("x-kdt-reader-bootstrap", "1")
-            .build()
-        val sessionBody = ReaderSessionDto(reader.slug, reader.ticket, solveProof(reader.challenge, reader.proofBits))
-            .toJsonRequestBody()
-        client.post("$baseUrl/api/reader/session/", sessionHeaders, Fetch.XHR, sessionBody)
-
-        val apiHeaders = headersBuilder().set("Referer", page.url).set("Accept", "application/json").build()
-        val response = client.get("$baseUrl/api/reader/chapter/$slug/", apiHeaders, Fetch.XHR, ensureSuccess = false)
-        val chapter = response.parseAs<ReaderChapterDto>()
+        // The kdt_reader cookie lives in the shared cookie jar, so one session at a time.
+        val chapter = readerMutex.withLock { readChapter(page.url, slug) }
         if (chapter.readLimit) throw Exception(chapter.readLimitMessage ?: "Read limit reached on KDT Novels")
         val html = chapter.contentHtml
             ?: throw Exception(chapter.message ?: "Chapter content is locked or unavailable on KDT Novels")
@@ -186,12 +176,34 @@ abstract class KdtNovels :
         return (document.selectFirst("div.text-content") ?: document.body()).html()
     }
 
-    private fun solveProof(challenge: String, bits: Int): Int {
-        val required = bits.coerceIn(0, 24)
-        if (required == 0) return 0
+    // The reader API wants a kdt_reader cookie, issued for a ticket from the chapter page plus its proof of work.
+    private suspend fun readChapter(chapterUrl: String, slug: String): ReaderChapterDto {
+        val reader = client.get(chapterUrl, headers, Fetch.DOCUMENT, CacheControl.FORCE_NETWORK).asJsoup().extractNextJs<ReaderTicketDto>()
+            ?: throw Exception("Reader ticket not found on KDT Novels")
+        val sessionHeaders = headersBuilder()
+            .set("Origin", baseUrl)
+            .set("Referer", chapterUrl)
+            .set("Sec-Fetch-Site", "same-origin")
+            .set("Sec-Fetch-Mode", "cors")
+            .set("Sec-Fetch-Dest", "empty")
+            .set("x-kdt-reader-bootstrap", "1")
+            .build()
+        val sessionBody = ReaderSessionDto(reader.slug, reader.ticket, solveProof(reader.challenge, reader.proofBits))
+            .toJsonRequestBody()
+        client.post("$baseUrl/api/reader/session/", sessionHeaders, Fetch.XHR, sessionBody).close()
+
+        val apiHeaders = headersBuilder().set("Referer", chapterUrl).set("Accept", "application/json").build()
+        return client.get("$baseUrl/api/reader/chapter/$slug/", apiHeaders, Fetch.XHR, CacheControl.FORCE_NETWORK, ensureSuccess = false)
+            .parseAs<ReaderChapterDto>()
+    }
+
+    private fun solveProof(challenge: String, bits: Int): Long {
+        if (bits <= 0) return 0
+        if (bits > MAX_PROOF_BITS) throw Exception("KDT Novels' reader check is too hard to solve on this device")
         val digest = MessageDigest.getInstance("SHA-256")
-        for (nonce in 0 until 5_000_000) {
-            if (digest.digest("kdt-reader/1:$challenge:$nonce".toByteArray()).hasLeadingZeroBits(required)) return nonce
+        // 16 times the expected number of tries, missing a solution by then is practically impossible.
+        for (nonce in 0L until (1L shl (bits + 4))) {
+            if (digest.digest("kdt-reader/1:$challenge:$nonce".toByteArray()).hasLeadingZeroBits(bits)) return nonce
         }
         throw Exception("Couldn't solve the KDT Novels reader check")
     }
@@ -246,6 +258,7 @@ abstract class KdtNovels :
 
     companion object {
         private const val PREF_SHOW_LOCKED = "show_locked_chapters"
+        private const val MAX_PROOF_BITS = 28
         private const val COVER_SELECTOR = "button[aria-label*=\"view full size\"] img[src]"
         private val COUNT_SUFFIX_REGEX = Regex("""\s*\(\d+\)$""")
     }
@@ -290,7 +303,7 @@ private class FilterOptionDto(val value: String, val name: String)
 private class ReaderTicketDto(val slug: String, val ticket: String, val challenge: String, val proofBits: Int)
 
 @Serializable
-private class ReaderSessionDto(val slug: String, val ticket: String, val proof: Int)
+private class ReaderSessionDto(val slug: String, val ticket: String, val proof: Long)
 
 @Serializable
 private class ReaderChapterDto(
