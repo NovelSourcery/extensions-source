@@ -5,26 +5,26 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
-import eu.kanade.tachiyomi.source.SourceTracker
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.lib.chapterutils.mergeChapters
 import keiyoushi.lib.chapterutils.shouldReturnExisting
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.KeiSourceTracker
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.jsonInstance
 import keiyoushi.utils.parseAs
@@ -52,6 +52,7 @@ import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.jsoup.Jsoup
@@ -67,7 +68,7 @@ abstract class WtrLab :
     KeiSource(),
     NovelSource,
     ConfigurableSource,
-    SourceTracker {
+    KeiSourceTracker {
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor { chain ->
         val original = chain.request().newBuilder().header("Accept-Language", lang).build()
@@ -177,7 +178,7 @@ abstract class WtrLab :
         synchronized(buildIdLock) {
             cachedBuildId?.let { return it }
 
-            val response = client.newCall(GET("$baseUrl/$lang/novel-finder", headers)).execute()
+            val response = client.newCall(Request.Builder().url("$baseUrl/$lang/novel-finder").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
             val doc = response.asJsoup()
             val nextData = doc.selectFirst("#__NEXT_DATA__")?.data()
                 ?: throw Exception("Could not find __NEXT_DATA__ on page")
@@ -504,7 +505,7 @@ abstract class WtrLab :
         return result
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val buildId = getBuildIdSuspend()
         val url = "$baseUrl/_next/data/$buildId/$lang/novel-finder.json?orderBy=views&order=desc&page=$page"
         val response = client.get(url, headers, Fetch.XHR)
@@ -537,7 +538,7 @@ abstract class WtrLab :
 
             SManga.create().apply {
                 title = resolveTitleTemplate(data?.get("title")?.jsonPrimitive?.contentOrNull ?: "")
-                thumbnail_url = transformImageUrl(data?.get("image")?.jsonPrimitive?.contentOrNull)
+                thumbnailUrl = transformImageUrl(data?.get("image")?.jsonPrimitive?.contentOrNull)
                 url = "$rawId/$slug"
             }
         }
@@ -547,7 +548,7 @@ abstract class WtrLab :
         return MangasPage(mangas, hasNextPage)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val requestBody = PageRequestDto(page).toJsonRequestBody()
 
         val response = client.post("$baseUrl/api/home/recent", apiHeaders, Fetch.XHR, requestBody)
@@ -563,7 +564,7 @@ abstract class WtrLab :
 
             SManga.create().apply {
                 title = resolveTitleTemplate(serieData?.get("title")?.jsonPrimitive?.contentOrNull ?: "")
-                thumbnail_url = transformImageUrl(serieData?.get("image")?.jsonPrimitive?.contentOrNull)
+                thumbnailUrl = transformImageUrl(serieData?.get("image")?.jsonPrimitive?.contentOrNull)
                 url = "$rawId/$slug"
             }
         }
@@ -740,7 +741,7 @@ abstract class WtrLab :
 
             val data = serieData["data"]?.jsonObject
             manga.title = resolveTitleTemplate(data?.get("title")?.jsonPrimitive?.contentOrNull ?: "")
-            manga.thumbnail_url = transformImageUrl(data?.get("image")?.jsonPrimitive?.contentOrNull)
+            manga.thumbnailUrl = transformImageUrl(data?.get("image")?.jsonPrimitive?.contentOrNull)
             manga.author = data?.get("author")?.jsonPrimitive?.contentOrNull
 
             val description = (
@@ -765,9 +766,9 @@ abstract class WtrLab :
             manga.description = if (description.isNotEmpty()) "$metadata\n\n$description" else metadata
 
             manga.status = when (serieData["status"]?.jsonPrimitive?.intOrNull) {
-                0 -> SManga.ONGOING
-                1 -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                0 -> SManga.Status.ONGOING
+                1 -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
 
             (serieData["genres"] as? JsonArray)?.forEach { el ->
@@ -818,7 +819,7 @@ abstract class WtrLab :
 
     private fun buildChapterListUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -933,10 +934,10 @@ abstract class WtrLab :
 
                 allChapters.add(
                     SChapter.create().apply {
-                        chapter_number = order.toFloat()
+                        chapterNumber = order.toFloat()
                         setNameWithoutNumber(title)
                         url = "$rawId/$order"
-                        date_upload = parseDate(updatedAt)
+                        dateUpload = parseDate(updatedAt)
                     },
                 )
             }
@@ -945,7 +946,7 @@ abstract class WtrLab :
             start += batchSize
         }
 
-        return allChapters.sortedBy { it.chapter_number }
+        return allChapters.sortedBy { it.chapterNumber }
     }
 
     private fun parseDate(dateStr: String?): Long {
@@ -988,7 +989,7 @@ abstract class WtrLab :
     private fun getDecryptionKey() = preferences.getString(DECRYPTION_KEY, "") ?: ""
     private fun getGoogleApiKey() = preferences.getString(GOOGLE_API_KEY, "") ?: ""
 
-    // ======================== Tracking (SourceTracker) ========================
+    // ======================== Tracking (KeiSourceTracker) ========================
 
     private val trackingEnabled: Boolean
         get() = preferences.getBoolean(PREF_ENABLE_TRACKING, false)
@@ -1129,9 +1130,9 @@ abstract class WtrLab :
         if (!trackingEnabled) return
         val ids = serieIds(manga) ?: return
 
-        val furthest = allChapters.filter { it.isRead() }.maxByOrNull { it.chapter_number }
-            ?: changedChapters.maxByOrNull { it.chapter_number }
-        furthest?.let { postReadEvent(ids, it.chapter_number.toInt()) }
+        val furthest = allChapters.filter { it.isRead() }.maxByOrNull { it.chapterNumber }
+            ?: changedChapters.maxByOrNull { it.chapterNumber }
+        furthest?.let { postReadEvent(ids, it.chapterNumber.toInt()) }
 
         val allRead = allChapters.isNotEmpty() && allChapters.all { it.isRead() }
         when {

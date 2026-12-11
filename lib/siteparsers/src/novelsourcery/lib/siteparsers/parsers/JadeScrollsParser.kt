@@ -1,6 +1,6 @@
 package novelsourcery.lib.siteparsers.parsers
 
-import eu.kanade.tachiyomi.network.GET
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -10,6 +10,7 @@ import novelsourcery.lib.siteparsers.domainKey
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.jsoup.nodes.Document
 
 class JadeScrollsParser : SiteParser {
@@ -22,7 +23,7 @@ class JadeScrollsParser : SiteParser {
         val chapterSlug = parts[5]
         val apiUrl = "${parts[0]}//api.${parts[2]}/api/novels-chapter/$novelSlug/chapters/$chapterSlug"
 
-        val response = client.newCall(GET(apiUrl, headers)).execute()
+        val response = client.newCall(Request.Builder().url(apiUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val data = Json.parseToJsonElement(response.body.string()).jsonObject
 
         val chapterNumber = data["chapter_number"]?.jsonPrimitive?.content ?: ""

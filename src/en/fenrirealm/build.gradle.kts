@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Fenrirealm"
-    versionCode = 18
+    versionCode = 19
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "en"

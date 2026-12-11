@@ -2,13 +2,14 @@ package eu.kanade.tachiyomi.novelextension.ar.novelsparadise
 
 import android.util.Log
 import eu.kanade.tachiyomi.multisrc.lightnovelwpnovel.LightNovelWPNovel
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.parseAs
@@ -52,7 +53,7 @@ abstract class NovelsParadise : LightNovelWPNovel() {
     private fun fetchRenderedDom(url: String): Document? {
         return try {
             var html: String? = null
-            runWebViewBlocking<Unit>(call = client.newCall(GET(url, headers)), timeout = 45.seconds) {
+            runWebViewBlocking<Unit>(call = client.newCall(Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()), timeout = 45.seconds) {
                 userAgent = headers["User-Agent"]!!
                 var done = false
                 var grabCount = 0
@@ -133,17 +134,17 @@ abstract class NovelsParadise : LightNovelWPNovel() {
 
     // ---- list pages -------------------------------------------------------
 
-    override fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/$listPath/?page=$page", headers)
+    override fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/$listPath/?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/np-light/?page=$page", headers)
+    override fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/np-light/?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         // The site's real search endpoint is /np-light/search/?q=<query>, not the series-list page.
         if (query.isNotBlank()) {
             val q = java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-            return GET("$baseUrl/np-light/search/?q=$q", headers)
+            return Request.Builder().url("$baseUrl/np-light/search/?q=$q").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
-        return GET("$baseUrl/$listPath/?page=$page", headers)
+        return Request.Builder().url("$baseUrl/$listPath/?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun parseMangaListResponse(response: Response): MangasPage {
@@ -184,7 +185,7 @@ abstract class NovelsParadise : LightNovelWPNovel() {
             SManga.create().apply {
                 this.title = title
                 url = mangaPathTemplate.slug(href)
-                thumbnail_url = cover.toAbsolute()
+                thumbnailUrl = cover.toAbsolute()
             }
         }.distinctBy { it.url }
 
@@ -224,7 +225,7 @@ abstract class NovelsParadise : LightNovelWPNovel() {
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.substringBefore(" - ")?.trim()
             ?: "Unknown Title"
 
-        thumbnail_url = doc.selectFirst(
+        thumbnailUrl = doc.selectFirst(
             "meta[property=og:image], meta[name=twitter:image]," +
                 " img.series-cover, .series-detail img, .thumb img, img.ts-post-image, img.cover, img[onerror]",
         )?.let { el ->
@@ -288,13 +289,13 @@ abstract class NovelsParadise : LightNovelWPNovel() {
 
         status = when {
             doc.select(".sertostat, .spe, .serl, .series-status").text()
-                .contains("Completed", ignoreCase = true) -> SManga.COMPLETED
+                .contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
             doc.select(".sertostat, .spe, .serl, .series-status").text()
-                .contains("Ongoing", ignoreCase = true) -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+                .contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
 
-        Log.i(TAG, "detail: title=$title desc=${description?.take(80)} cover=$thumbnail_url status=$status")
+        Log.i(TAG, "detail: title=$title desc=${description?.take(80)} cover=$thumbnailUrl status=$status")
     }
 
     // ---- chapters ---------------------------------------------------------
@@ -321,7 +322,7 @@ abstract class NovelsParadise : LightNovelWPNovel() {
                 // Store a site-relative path starting with "/" (same convention as the base parser).
                 url = href.toAbsolute().removePrefix(baseUrl).let { if (it.startsWith("/")) it else "/$it" }
                 this.name = name
-                date_upload = parseChapterDate(link)
+                dateUpload = parseChapterDate(link)
             }
         }.distinctBy { it.url }.toList()
 
@@ -341,7 +342,7 @@ abstract class NovelsParadise : LightNovelWPNovel() {
         return name.removeRange(m.range).trim()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -353,7 +354,7 @@ abstract class NovelsParadise : LightNovelWPNovel() {
         val updatedManga = if (fetchDetails && rendered != null) {
             parseMangaDetails(rendered)
         } else if (fetchDetails) {
-            client.newCall(GET(detailUrl, headers)).execute().use { resp ->
+            client.newCall(Request.Builder().url(detailUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().use { resp ->
                 parseMangaDetails(Jsoup.parse(resp.body.string()))
             }
         } else {
@@ -385,8 +386,8 @@ abstract class NovelsParadise : LightNovelWPNovel() {
 
     // ---- content ----------------------------------------------------------
 
-    override suspend fun fetchPageText(page: eu.kanade.tachiyomi.source.model.Page): String {
-        val html = client.newCall(GET(baseUrl + page.url, headers)).execute().body.string()
+    override suspend fun fetchPageText(page: Page): String {
+        val html = client.newCall(Request.Builder().url(baseUrl + page.url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().body.string()
         val doc = Jsoup.parse(html)
         doc.select("script, style, ins, iframe, .ads, .adsbygoogle, .advertisement, .ad-unit, nav, footer, header").remove()
 

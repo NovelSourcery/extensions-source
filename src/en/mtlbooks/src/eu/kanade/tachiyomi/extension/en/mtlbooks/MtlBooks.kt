@@ -4,11 +4,6 @@ import android.util.Log
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.lib.chapterutils.incrementalStartPage
 import keiyoushi.lib.chapterutils.mergeChapters
@@ -17,6 +12,11 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.jsonInstance
 import kotlinx.coroutines.async
@@ -45,7 +45,7 @@ abstract class MtlBooks :
 
     // ======================== Popular ========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$apiUrl/search/?page=$page&order=popular&sort=DESC&source=all"
         return parseSearchResponse(client.get(url, headers, Fetch.XHR))
     }
@@ -57,15 +57,15 @@ abstract class MtlBooks :
             SManga.create().apply {
                 url = novel.slug
                 title = novel.name
-                thumbnail_url = buildImageUrl(novel.thumbnail)
+                thumbnailUrl = buildImageUrl(novel.thumbnail)
                 author = novel.users?.name
                 description = novel.description
                 genre = (novel.genres + novel.tags).joinToString()
                 status = when (novel.status.lowercase()) {
-                    "ongoing" -> SManga.ONGOING
-                    "completed" -> SManga.COMPLETED
-                    "hiatus" -> SManga.ON_HIATUS
-                    else -> SManga.UNKNOWN
+                    "ongoing" -> SManga.Status.ONGOING
+                    "completed" -> SManga.Status.COMPLETED
+                    "hiatus" -> SManga.Status.ON_HIATUS
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         }
@@ -75,7 +75,7 @@ abstract class MtlBooks :
     }
     // ======================== Latest ========================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$apiUrl/search/?page=$page&order=recent&sort=DESC&source=all"
         return parseSearchResponse(client.get(url, headers, Fetch.XHR))
     }
@@ -203,16 +203,16 @@ abstract class MtlBooks :
         return SManga.create().apply {
             url = novel.slug
             title = novel.name
-            thumbnail_url = buildImageUrl(novel.thumbnail)
+            thumbnailUrl = buildImageUrl(novel.thumbnail)
             author = novel.users?.name
             description = novel.description
             // Include both genres and tags
             genre = (novel.genres + novel.tags).joinToString()
             status = when (novel.status.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                "hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -223,7 +223,7 @@ abstract class MtlBooks :
         ChapterListRequest(slug, page, "ASC"),
     ).toRequestBody("application/json".toMediaType())
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -305,7 +305,7 @@ abstract class MtlBooks :
     private fun chapterItemToSChapter(novelSlug: String, ch: ChapterItem): SChapter = SChapter.create().apply {
         url = "/novel/$novelSlug/${ch.chapterSlug}"
         name = ch.chapterTitle
-        chapter_number = ch.chapterNumber.toFloat()
+        chapterNumber = ch.chapterNumber.toFloat()
     }
     // ======================== Pages ========================
 

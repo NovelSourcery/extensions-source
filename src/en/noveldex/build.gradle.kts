@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "NovelDex"
-    versionCode = 12
+    versionCode = 13
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "en"

@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.all.quotev
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.ConnectionSpec
 import okhttp3.Headers
@@ -46,9 +46,9 @@ abstract class Quotev :
         .add("Sec-Fetch-Site", "none")
         .add("Upgrade-Insecure-Requests", "1")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, BrowseOptions(sort = "users", lid = ENGLISH_LID))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(page, BrowseOptions(sort = "users", lid = ENGLISH_LID))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val opts = BrowseOptions(
@@ -131,7 +131,7 @@ abstract class Quotev :
             SManga.create().apply {
                 title = link.text()
                 url = link.attr("abs:href").toHttpUrl().encodedPath.removePrefix("/story/")
-                thumbnail_url = card.selectFirst("img.logo")?.attr("abs:src")
+                thumbnailUrl = card.selectFirst("img.logo")?.attr("abs:src")
                 author = card.selectFirst("span.author a")?.text()
                 description = card.selectFirst("div.descr")?.text()
             }
@@ -142,7 +142,7 @@ abstract class Quotev :
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/story/${manga.url}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -167,7 +167,7 @@ abstract class Quotev :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("#quizHeaderTitle h1")?.text() ?: doc.title()
-        thumbnail_url = doc.selectFirst("img.logo")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst("img.logo")?.attr("abs:src")
         author = doc.selectFirst(".quizAuthorList a")?.text()
         description = doc.selectFirst("#qdesct")?.let { formatDescription(it.html()) }
         genre = doc.select("div.quizBoxTags a").eachText().distinct().joinToString()
@@ -191,8 +191,8 @@ abstract class Quotev :
             SChapter.create().apply {
                 this.name = name
                 url = "/story/$storyPath/$startPage#$endPage"
-                chapter_number = (index + 1).toFloat()
-                if (index == entries.lastIndex) date_upload = lastUpdated
+                chapterNumber = (index + 1).toFloat()
+                if (index == entries.lastIndex) dateUpload = lastUpdated
             }
         }.reversed()
     }

@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "WNTL"
-    versionCode = 12
+    versionCode = 13
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         id = 6412985718349558014L

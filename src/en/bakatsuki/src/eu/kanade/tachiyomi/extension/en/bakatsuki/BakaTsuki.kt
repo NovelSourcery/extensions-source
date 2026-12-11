@@ -1,17 +1,17 @@
 package eu.kanade.tachiyomi.novelextension.en.bakatsuki
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonArray
@@ -54,7 +54,7 @@ abstract class BakaTsuki :
             .addQueryParameter("cmlimit", "100")
             .addQueryParameter("format", "json")
         continueByKey[lastKey]?.let { url.addQueryParameter("cmcontinue", it) }
-        return GET(url.build(), headers)
+        return Request.Builder().url(url.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun parseCategoryResponse(response: Response): MangasPage {
@@ -73,18 +73,18 @@ abstract class BakaTsuki :
         return MangasPage(mangas, cmcontinue != null)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = categoryRequest(page, "Category:Completed Project")
         return parseCategoryResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = categoryRequest(page, "Category:Active Projects")
         return parseCategoryResponse(client.get(request.url, request.headers, Fetch.XHR))
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        if (query.isBlank()) return getPopularManga(page)
+        if (query.isBlank()) return getPopularMangaList(page)
         val requestUrl = apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("action", "opensearch")
             .addQueryParameter("search", query)
@@ -114,7 +114,7 @@ abstract class BakaTsuki :
             .addQueryParameter("page", normalizedTitle(title).replace("_", " "))
             .addQueryParameter("prop", "text")
             .addQueryParameter("format", "json")
-        return GET(url.build(), headers)
+        return Request.Builder().url(url.build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun normalizedTitle(raw: String): String {
@@ -149,7 +149,7 @@ abstract class BakaTsuki :
         return null
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -175,7 +175,7 @@ abstract class BakaTsuki :
         val doc = Jsoup.parse(result.text.content, "$baseUrl/project/")
         return SManga.create().apply {
             title = result.title
-            thumbnail_url = doc.selectFirst("img")?.absUrl("src")
+            thumbnailUrl = doc.selectFirst("img")?.absUrl("src")
                 ?.replace(Regex("""(width|height)=\d+"""), "width=800")
             author = doc.select(".mw-headline").firstOrNull { it.text().contains(" by ", ignoreCase = true) }
                 ?.text()?.substringAfter(" by ")?.trim()
@@ -213,7 +213,7 @@ abstract class BakaTsuki :
                 SChapter.create().apply {
                     name = if (volume != null) "Volume $volume - $text" else text
                     url = normalizedChapterTitle
-                    chapter_number = counter.toFloat()
+                    chapterNumber = counter.toFloat()
                 },
             )
         }

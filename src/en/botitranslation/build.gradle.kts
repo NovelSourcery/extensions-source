@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "BotiTranslation"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         name = "Boti Translation"

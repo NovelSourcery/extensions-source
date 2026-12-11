@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.novelextension.en.cherrymistcafe
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.jsoup.Jsoup
@@ -38,7 +38,7 @@ class SeriesDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@SeriesDto.title
-        thumbnail_url = coverImageUrl ?: coverThumbUrl
+        thumbnailUrl = coverImageUrl ?: coverThumbUrl
     }
 
     fun toDetails() = toSManga().apply {
@@ -46,11 +46,11 @@ class SeriesDto(
         artist = translatorName
         genre = (genres.orEmpty() + tags.orEmpty()).map(String::trim).filter(String::isNotEmpty).distinct().joinToString()
         status = when (storyStatus?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed", "oneshot" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped", "cancelled", "canceled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed", "oneshot" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped", "cancelled", "canceled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             (synopsis ?: shortSynopsis)?.let { html ->

@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.en.openquill
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.Serializable
@@ -27,9 +27,9 @@ abstract class OpenQuill :
 
     override val supportsLatest = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = paginate(fetchAllStories().sortedByDescending { it.realViewCount }, page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = paginate(fetchAllStories().sortedByDescending { it.realViewCount }, page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = paginate(fetchAllStories().sortedByDescending { it.lastChapterPublishedAt?.let { d -> Instant.parseOrNull(d) } }, page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = paginate(fetchAllStories().sortedByDescending { it.lastChapterPublishedAt?.let { d -> Instant.parseOrNull(d) } }, page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genre = filters.filterIsInstance<GenreFilter>().firstOrNull()?.toUriPart().orEmpty()
@@ -58,7 +58,7 @@ abstract class OpenQuill :
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/stories/${manga.url}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -142,10 +142,10 @@ abstract class OpenQuill :
         private val createdAt: String? = null,
     ) {
         fun toSChapter(storySlug: String): SChapter = SChapter.create().apply {
-            url = "/stories/$storySlug/chapter/$chapterNumber"
+            url = "/stories/$storySlug/chapter/${this@ChapterDto.chapterNumber}"
             name = title
-            chapter_number = chapterNumber.toFloat()
-            date_upload = createdAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
+            chapterNumber = this@ChapterDto.chapterNumber.toFloat()
+            dateUpload = createdAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
         }
     }
 
@@ -171,7 +171,7 @@ abstract class OpenQuill :
             url = slug
             title = this@StoryDto.title
             author = this@StoryDto.author?.username
-            thumbnail_url = coverImageUrl
+            thumbnailUrl = coverImageUrl
             genre = (genres.map { it.genre.name } + tags.map { it.tag.name }).distinct().joinToString()
             description = buildString {
                 averageRating?.takeIf { it > 0 }?.let {
@@ -189,11 +189,11 @@ abstract class OpenQuill :
                 }
             }.trim().ifBlank { null }
             status = when (this@StoryDto.status) {
-                "COMPLETED" -> SManga.COMPLETED
-                "ONGOING" -> SManga.ONGOING
-                "HIATUS" -> SManga.ON_HIATUS
-                "CANCELLED", "DROPPED" -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                "COMPLETED" -> SManga.Status.COMPLETED
+                "ONGOING" -> SManga.Status.ONGOING
+                "HIATUS" -> SManga.Status.ON_HIATUS
+                "CANCELLED", "DROPPED" -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
     }

@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.lunoxscans
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferencesLazy
@@ -35,11 +35,11 @@ abstract class LunoxScans : MadaraNovel() {
 
     private val preferences by getPreferencesLazy()
 
-    override fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/page/$page/?s=&post_type=wp-manga&m_orderby=views", headers)
+    override fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/page/$page/?s=&post_type=wp-manga&m_orderby=views").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseListing(buildPopularMangaRequest(page))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseListing(buildPopularMangaRequest(page))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseListing(buildLatestUpdatesRequest(page))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseListing(buildLatestUpdatesRequest(page))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseListing(buildSearchMangaRequest(page, query, filters))
 
@@ -50,7 +50,7 @@ abstract class LunoxScans : MadaraNovel() {
             SManga.create().apply {
                 url = link.slug()
                 title = link.text()
-                thumbnail_url = card.selectFirst("img")?.imgUrl()
+                thumbnailUrl = card.selectFirst("img")?.imgUrl()
             }
         }
         return MangasPage(mangas, document.selectFirst("a.nextpostslink") != null)
@@ -63,7 +63,7 @@ abstract class LunoxScans : MadaraNovel() {
         return parseDetails(client.get("$baseUrl/series/$slug/", headers, Fetch.DOCUMENT).asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -87,7 +87,7 @@ abstract class LunoxScans : MadaraNovel() {
 
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst(".post-title h1")!!.text()
-        thumbnail_url = document.selectFirst(".summary_image img")?.imgUrl()
+        thumbnailUrl = document.selectFirst(".summary_image img")?.imgUrl()
 
         val items = document.select(".post-content_item").mapNotNull { item ->
             val label = item.selectFirst("h5")?.text()?.lowercase() ?: return@mapNotNull null
@@ -101,12 +101,12 @@ abstract class LunoxScans : MadaraNovel() {
             .distinct().joinToString().ifEmpty { null }
 
         status = when (items["status"]?.text()?.lowercase()) {
-            null -> SManga.UNKNOWN
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "on hold", "hiatus" -> SManga.ON_HIATUS
-            "canceled", "cancelled", "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            null -> SManga.Status.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "on hold", "hiatus" -> SManga.Status.ON_HIATUS
+            "canceled", "cancelled", "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         val altTitles = items["alternative"]?.text()
@@ -165,8 +165,8 @@ abstract class LunoxScans : MadaraNovel() {
             SChapter.create().apply {
                 url = "/series/$mangaSlug/$chapterSlug/"
                 name = if (locked) "🔒 $rawName" else rawName
-                chapter_number = CHAPTER_NUMBER_REGEX.find(rawName)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
-                date_upload = item.selectFirst(".lunox-chapter-date")?.text().orEmpty().let { date ->
+                chapterNumber = CHAPTER_NUMBER_REGEX.find(rawName)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+                dateUpload = item.selectFirst(".lunox-chapter-date")?.text().orEmpty().let { date ->
                     if (date.contains("ago")) parseDate(date) else DATE_FORMAT.tryParseDate(date, ZoneOffset.UTC)
                 }
             }

@@ -1,6 +1,6 @@
 package novelsourcery.lib.siteparsers.parsers
 
-import eu.kanade.tachiyomi.network.GET
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.utils.jsonInstance
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -9,6 +9,7 @@ import novelsourcery.lib.siteparsers.combined
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import kotlin.getValue
@@ -23,7 +24,7 @@ class KonkonParser : SiteParser {
             val chapterId = url.toString().split("/")[5]
             val apiUrl = "https://api-k.konkon.ink/api/public/chapters/$chapterId"
 
-            val response = client.newCall(GET(apiUrl, headers)).execute()
+            val response = client.newCall(Request.Builder().url(apiUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
             if (!response.isSuccessful) throw Exception("Failed to fetch chapter: ${response.code}")
 
             jsonInstance.decodeFromString<ApiDto>(response.body.string()).data

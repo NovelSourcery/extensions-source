@@ -1,19 +1,18 @@
 package eu.kanade.tachiyomi.novelextension.en.novelcool
 
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.jsonInstance
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -81,10 +80,10 @@ abstract class NovelCool :
             .add("page_size", "20")
             .build()
 
-        return POST("$apiUrl/elite/hot", apiHeaders(), body)
+        return Request.Builder().url("$apiUrl/elite/hot").headers(apiHeaders()).post(body).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         return parseNovelListResponse(client.post(request.url, request.headers, Fetch.XHR, request.body!!))
     }
@@ -100,7 +99,7 @@ abstract class NovelCool :
             val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             SManga.create().apply {
                 title = name
-                thumbnail_url = obj["cover"]?.jsonPrimitive?.contentOrNull
+                thumbnailUrl = obj["cover"]?.jsonPrimitive?.contentOrNull
                 url = "$visitPath?id=$id"
             }
         }
@@ -115,10 +114,10 @@ abstract class NovelCool :
             .add("page_size", "20")
             .build()
 
-        return POST("$apiUrl/elite/latest", apiHeaders(), body)
+        return Request.Builder().url("$apiUrl/elite/latest").headers(apiHeaders()).post(body).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         return parseNovelListResponse(client.post(request.url, request.headers, Fetch.XHR, request.body!!))
     }
@@ -138,7 +137,7 @@ abstract class NovelCool :
                     .add("page", "1")
                     .add("page_size", "20")
                     .build()
-                return POST("$apiUrl/book/search/", apiHeaders(), body)
+                return Request.Builder().url("$apiUrl/book/search/").headers(apiHeaders()).post(body).build()
             }
         }
         return buildSearchMangaRequestInternal(page, query, filters)
@@ -156,7 +155,7 @@ abstract class NovelCool :
             .add("page_size", "20")
             .build()
 
-        POST("$apiUrl/elite/$sortBy", apiHeaders(), body)
+        Request.Builder().url("$apiUrl/elite/$sortBy").headers(apiHeaders()).post(body).build()
     } else {
         val body = baseBodyBuilder()
             .add("keyword", query)
@@ -165,7 +164,7 @@ abstract class NovelCool :
             .add("page_size", "20")
             .build()
 
-        POST("$apiUrl/book/search/", apiHeaders(), body)
+        Request.Builder().url("$apiUrl/book/search/").headers(apiHeaders()).post(body).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -228,12 +227,12 @@ abstract class NovelCool :
 
         return SManga.create().apply {
             title = info["name"]!!.jsonPrimitive.content
-            thumbnail_url = info["cover"]!!.jsonPrimitive.content
+            thumbnailUrl = info["cover"]!!.jsonPrimitive.content
             author = info["author"]?.jsonPrimitive?.contentOrNull
             artist = info["artist"]?.jsonPrimitive?.contentOrNull
             description = info["intro"]?.jsonPrimitive?.contentOrNull
             genre = info["category_list"]?.jsonArray?.joinToString { it.jsonPrimitive.content }
-            status = if (info["completed"]?.jsonPrimitive?.content == "YES") SManga.COMPLETED else SManga.ONGOING
+            status = if (info["completed"]?.jsonPrimitive?.content == "YES") SManga.Status.COMPLETED else SManga.Status.ONGOING
         }
     }
 
@@ -273,13 +272,13 @@ abstract class NovelCool :
                     .joinToString("-")
                     .ifBlank { "chapter" }
                 url = "/chapter/$slug/$chapterId/"
-                date_upload = obj["last_modify"]?.jsonPrimitive?.content?.toLongOrNull()?.times(1000) ?: 0L
-                chapter_number = obj["order_id"]?.jsonPrimitive?.content?.toFloatOrNull() ?: -1f
+                dateUpload = obj["last_modify"]?.jsonPrimitive?.content?.toLongOrNull()?.times(1000) ?: 0L
+                chapterNumber = obj["order_id"]?.jsonPrimitive?.content?.toFloatOrNull() ?: -1f
             }
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,

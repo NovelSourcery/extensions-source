@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Novel Bin (xyz)"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "en"

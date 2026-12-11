@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.all.lunarxnovels
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
 import kotlinx.serialization.SerialName
@@ -47,7 +47,7 @@ class NovelDto(
     fun toSManga(): SManga = SManga.create().apply {
         url = slug
         title = this@NovelDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         author = this@NovelDto.author?.trim()?.ifEmpty { null }
         artist = this@NovelDto.artist?.trim()?.ifEmpty { null }
         status = parseStatus(publicationStatus)
@@ -99,8 +99,8 @@ class ChapterDto(
             title.startsWith(base, ignoreCase = true) -> title
             else -> "$base: $title"
         }
-        chapter_number = chapter
-        date_upload = uploadedAt ?: 0L
+        chapterNumber = chapter
+        dateUpload = uploadedAt ?: 0L
         scanlator = label
     }
 }
@@ -161,7 +161,7 @@ class LegacyNovelItem(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@LegacyNovelItem.title
-        thumbnail_url = coverPath
+        thumbnailUrl = coverPath
     }
 }
 
@@ -185,7 +185,7 @@ class LegacyNovelDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@LegacyNovelDto.title
-        thumbnail_url = coverUrl?.ifBlank { null }
+        thumbnailUrl = coverUrl?.ifBlank { null }
         author = this@LegacyNovelDto.author?.ifBlank { null }
         status = parseStatus(this@LegacyNovelDto.status)
         // genres arrive as a JSON array or, on older cache entries, a Python list repr: "['Action', 'Fantasy']"
@@ -226,11 +226,11 @@ class LegacyChapterDto(
 private val PYTHON_STRING = Regex("""'([^']*)'""")
 
 private fun parseStatus(status: String?) = when (status?.lowercase()) {
-    "ongoing", "upcoming" -> SManga.ONGOING
-    "completed" -> SManga.COMPLETED
-    "hiatus" -> SManga.ON_HIATUS
-    "cancelled" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+    "ongoing", "upcoming" -> SManga.Status.ONGOING
+    "completed" -> SManga.Status.COMPLETED
+    "hiatus" -> SManga.Status.ON_HIATUS
+    "cancelled" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 // Several list fields are JSON-encoded strings; a few rows hold a bare comma list instead.
@@ -269,8 +269,8 @@ class VolumeDto(
     fun toSChapter(slug: String, locked: Boolean, numbered: Boolean, label: String?): SChapter = SChapter.create().apply {
         url = "/novel/$slug/$number?lang=$language&volume=true"
         name = (if (locked) "🔒 " else "") + displayName
-        chapter_number = if (numbered) volume else -1f
-        date_upload = uploadedAt ?: 0L
+        chapterNumber = if (numbered) volume else -1f
+        dateUpload = uploadedAt ?: 0L
         scanlator = label
     }
 
@@ -279,8 +279,8 @@ class VolumeDto(
         SChapter.create().apply {
             url = "/novel/$slug/$number?lang=$language&volume=true&from=${entry.from}&to=${entry.to}"
             name = "$displayName: ${entry.label}"
-            chapter_number = CHAPTER_NUMBER.find(entry.label)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
-            date_upload = uploadedAt ?: 0L
+            chapterNumber = CHAPTER_NUMBER.find(entry.label)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+            dateUpload = uploadedAt ?: 0L
             scanlator = label
         }
     }.reversed()

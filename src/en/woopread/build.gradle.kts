@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "WoopRead"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "en"

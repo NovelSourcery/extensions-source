@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.rpgnovels
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -33,9 +33,9 @@ abstract class RPGNovels :
     // The WordPress.com edge answers OkHttp's HTTP/2 requests with a 403 bot check.
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = protocols(listOf(Protocol.HTTP_1_1))
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     // Every series is linked from the "Active Projects" and "Completed Projects" menus.
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -87,7 +87,7 @@ abstract class RPGNovels :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -115,11 +115,11 @@ abstract class RPGNovels :
             url = manga.url
             title = document.selectFirst(".wp-block-post-title")?.text()?.ifEmpty { null } ?: entry?.title ?: manga.title
             status = when (entry?.completed) {
-                true -> SManga.COMPLETED
-                false -> SManga.ONGOING
-                null -> SManga.UNKNOWN
+                true -> SManga.Status.COMPLETED
+                false -> SManga.Status.ONGOING
+                null -> SManga.Status.UNKNOWN
             }
-            thumbnail_url = content.selectFirst("img[src]")?.absUrl("src")
+            thumbnailUrl = content.selectFirst("img[src]")?.absUrl("src")
         }
         // The synopsis and credits come before the first chapter list.
         val firstList = content.selectFirst("ul")

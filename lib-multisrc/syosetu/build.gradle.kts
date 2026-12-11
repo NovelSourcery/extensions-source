@@ -3,8 +3,7 @@ plugins {
 }
 
 keiyoushi {
-    baseVersionCode = 7
-    libVersion = "1.6"
+    baseVersionCode = 8
 
     // Every site type stores manga.url as a root-level slug (mangaPath = SlugPath("/")), and
     // getMangaByUrl is already implemented generically off that - only the manifest declaration

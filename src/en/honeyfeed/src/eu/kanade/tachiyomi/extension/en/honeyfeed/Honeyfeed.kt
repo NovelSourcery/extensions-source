@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.honeyfeed
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
@@ -49,9 +49,9 @@ abstract class Honeyfeed :
 
     // region Popular
 
-    private fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/ranking/monthly?page=$page", headers)
+    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/ranking/monthly?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val doc = client.get(request.url.toString(), request.headers, Fetch.DOCUMENT).asJsoup()
         val mangas = parseNovelList(doc)
@@ -62,9 +62,9 @@ abstract class Honeyfeed :
 
     // region Latest
 
-    private fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/novels?page=$page", headers)
+    private fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/novels?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         val doc = client.get(request.url.toString(), request.headers, Fetch.DOCUMENT).asJsoup()
         val mangas = parseNovelList(doc)
@@ -77,7 +77,7 @@ abstract class Honeyfeed :
 
     private fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         if (query.isNotBlank()) {
-            return GET("$baseUrl/search/novel_title?k=$query&page=$page", headers)
+            return Request.Builder().url("$baseUrl/search/novel_title?k=$query&page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         var genreParam = ""
@@ -104,7 +104,7 @@ abstract class Honeyfeed :
             "$baseUrl$sortPath?page=$page$genreParam"
         }
 
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -118,7 +118,7 @@ abstract class Honeyfeed :
 
     // region Details + Chapters
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -149,11 +149,11 @@ abstract class Honeyfeed :
         return SManga.create().apply {
             title = doc.selectFirst("div.mt8")?.text() ?: ""
             description = doc.selectFirst(".wrap-novel-body")?.text()
-            thumbnail_url = doc.selectFirst(".wrap-img-novel-mask img")?.attr("src") ?: logoUrl
+            thumbnailUrl = doc.selectFirst(".wrap-img-novel-mask img")?.attr("src") ?: logoUrl
             status = when (doc.selectFirst("span.pr8")?.text()) {
-                "Ongoing" -> SManga.ONGOING
-                "Finished" -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                "Ongoing" -> SManga.Status.ONGOING
+                "Finished" -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
             author = doc.selectFirst("span.text-break-all.f14")?.text()
             genre = doc.selectFirst("div.wrap-novel-genres")?.select("a.btn-genre-link")
@@ -169,7 +169,7 @@ abstract class Honeyfeed :
                 val chTitle = el.selectFirst("div.text-bold")?.text() ?: ""
                 name = "[$date] $chTitle"
                 url = chapterPath.slug(el.attr("href"))
-                chapter_number = (index + 1).toFloat()
+                chapterNumber = (index + 1).toFloat()
             }
         }.reversed()
     }
@@ -216,7 +216,7 @@ abstract class Honeyfeed :
         return container.select(".novel-unit-type-h.row").map { el ->
             SManga.create().apply {
                 title = el.selectFirst("h3")?.text() ?: ""
-                thumbnail_url = el.selectFirst("img")?.attr("src") ?: logoUrl
+                thumbnailUrl = el.selectFirst("img")?.attr("src") ?: logoUrl
                 val href = el.selectFirst(".wrap-novel-links a")?.attr("href")
                     ?.removePrefix(baseUrl) ?: ""
                 url = mangaPath.slug(href)

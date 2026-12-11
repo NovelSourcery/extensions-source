@@ -4,20 +4,19 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
-import eu.kanade.tachiyomi.source.SourceTracker
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.lib.chapterutils.shouldReturnExisting
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.source.KeiSource
+import keiyoushi.source.KeiSourceTracker
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.jsonInstance
@@ -43,7 +42,7 @@ abstract class MadaraNovel :
     KeiSource(),
     NovelSource,
     ConfigurableSource,
-    SourceTracker {
+    KeiSourceTracker {
 
     override val isNovelSource = true
 
@@ -120,10 +119,10 @@ abstract class MadaraNovel :
 
     protected open fun buildPopularMangaRequest(page: Int): Request {
         val url = "$baseUrl/page/$page/?s=&post_type=wp-manga"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildPopularMangaRequest(page)).execute())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildPopularMangaRequest(page)).execute())
 
     private fun parseMangaListResponse(response: Response): MangasPage {
         if (response.code == 404) {
@@ -148,10 +147,10 @@ abstract class MadaraNovel :
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request {
         val url = "$baseUrl/page/$page/?s=&post_type=wp-manga&m_orderby=latest"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildLatestUpdatesRequest(page)).execute())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildLatestUpdatesRequest(page)).execute())
 
     protected open fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         var url = "$baseUrl/page/$page/?s=${query.replace(" ", "+")}&post_type=wp-manga"
@@ -174,7 +173,7 @@ abstract class MadaraNovel :
             }
         }
 
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseMangaListResponse(client.newCall(buildSearchMangaRequest(page, query, filters)).execute())
@@ -232,17 +231,17 @@ abstract class MadaraNovel :
                 SManga.create().apply {
                     this.title = title
                     this.url = mangaPathTemplate.slug(relativeUrl)
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                 }
             } catch (e: Exception) {
                 null
             }
         }
             .groupBy { it.url }
-            .map { (_, entries) -> entries.firstOrNull { !it.thumbnail_url.isNullOrEmpty() } ?: entries.first() }
+            .map { (_, entries) -> entries.firstOrNull { !it.thumbnailUrl.isNullOrEmpty() } ?: entries.first() }
     }
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     private fun mangaDetailsParse(doc: Document, mangaUrl: String): SManga {
         doc.select(".manga-title-badges, #manga-title span").remove()
@@ -255,7 +254,7 @@ abstract class MadaraNovel :
 
             // Get cover from summary image
             val summaryImage = doc.selectFirst(".summary_image img")
-            thumbnail_url = if (summaryImage != null) {
+            thumbnailUrl = if (summaryImage != null) {
                 summaryImage.attr("data-lazy-src").ifEmpty { null }
                     ?: summaryImage.attr("data-src").ifEmpty { null }
                     ?: summaryImage.attr("src").ifEmpty { null }
@@ -289,9 +288,9 @@ abstract class MadaraNovel :
                     .find { it.selectFirst("h5")?.text() == "Status" }
                     ?.selectFirst(".summary-content")?.text()?.contains("Ongoing", ignoreCase = true) == true
             ) {
-                SManga.ONGOING
+                SManga.Status.ONGOING
             } else {
-                SManga.COMPLETED
+                SManga.Status.COMPLETED
             }
 
             val altTitles = doc.select(".post-content_item, .post-content")
@@ -326,9 +325,9 @@ abstract class MadaraNovel :
     // merely start with a number aren't eaten)
     private val numberSeparatorRegex = Regex("""^(\d+(?:\.\d+)?)\s*[-–—:]\s*""")
 
-    protected open fun buildChapterListRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildChapterListRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -438,12 +437,12 @@ abstract class MadaraNovel :
             .add("action", "manga_get_chapters")
             .add("manga", postId ?: "")
             .build()
-        return postForChapters(POST("$baseUrl/wp-admin/admin-ajax.php", headers, formBody))
+        return postForChapters(Request.Builder().url("$baseUrl/wp-admin/admin-ajax.php").headers(headers).post(formBody).build())
     }
 
     private fun fetchNewEndpointChapters(novelUrl: String, newHeaders: Headers): String {
         val ajaxUrl = novelUrl.substringBefore('?').substringBefore('#').trimEnd('/') + "/ajax/chapters/"
-        val firstHtml = postForChapters(POST(ajaxUrl, newHeaders, FormBody.Builder().build()))
+        val firstHtml = postForChapters(Request.Builder().url(ajaxUrl).headers(newHeaders).post(FormBody.Builder().build()).build())
         if (firstHtml == "0") return firstHtml
 
         // Some Madara sites (e.g. novelnice/BoxNovel) paginate this endpoint at a fixed
@@ -459,7 +458,7 @@ abstract class MadaraNovel :
                 val query = pageLinks.firstOrNull { it.attr("data-page") == page.toString() }
                     ?.attr("href")?.substringAfter('?', "") ?: continue
                 val pageUrl = if (query.isEmpty()) ajaxUrl else "$ajaxUrl?$query"
-                append(postForChapters(POST(pageUrl, newHeaders, FormBody.Builder().build())))
+                append(postForChapters(Request.Builder().url(pageUrl).headers(newHeaders).post(FormBody.Builder().build()).build()))
             }
         }
     }
@@ -508,8 +507,8 @@ abstract class MadaraNovel :
                         SChapter.create().apply {
                             url = relativeChapterUrl
                             name = chapterName
-                            date_upload = parseDate(releaseDate)
-                            chapter_number = parsedNumber ?: (totalChaps - index).toFloat()
+                            dateUpload = parseDate(releaseDate)
+                            chapterNumber = parsedNumber ?: (totalChaps - index).toFloat()
                         },
                     )
                 }
@@ -540,7 +539,7 @@ abstract class MadaraNovel :
 
     override suspend fun fetchPageText(page: Page): String {
         val pageUrl = if (page.url.startsWith("http")) page.url else baseUrl + page.url
-        val response = client.newCall(GET(pageUrl, headers)).execute()
+        val response = client.newCall(Request.Builder().url(pageUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val doc = response.asJsoup()
 
         // LN Reader: Check for captcha before parsing
@@ -657,15 +656,15 @@ abstract class MadaraNovel :
     ) {
         if (!supportsChapterTracking) return
         val target = changedChapters
-            .filter { it.chapter_number > 0f }
-            .maxByOrNull { it.chapter_number }
+            .filter { it.chapterNumber > 0f }
+            .maxByOrNull { it.chapterNumber }
             ?: changedChapters.lastOrNull()
             ?: return
 
         // The site happily overwrites history with an older chapter, so guard locally
         if (preferences.getBoolean(PREF_PROTECT_HIGHEST, true)) {
             val cached = highestTrackedNumber(cacheKey(manga.url))
-            if (cached != null && target.chapter_number <= cached) return
+            if (cached != null && target.chapterNumber <= cached) return
         }
 
         val chapterSlug = target.url.substringBefore('?').trimEnd('/').substringAfterLast('/')
@@ -698,7 +697,7 @@ abstract class MadaraNovel :
         }
 
         if (anySuccess) {
-            recordHighestTracked(cacheKey(manga.url), target.chapter_number)
+            recordHighestTracked(cacheKey(manga.url), target.chapterNumber)
         }
     }
 
@@ -727,7 +726,7 @@ abstract class MadaraNovel :
 
     /** Sends a wp-admin/admin-ajax.php POST and reports whether it returned {"success":true}. */
     private fun ajaxSucceeded(body: FormBody): Boolean = try {
-        client.newCall(POST("$baseUrl/wp-admin/admin-ajax.php", headers, body)).execute().use { resp ->
+        client.newCall(Request.Builder().url("$baseUrl/wp-admin/admin-ajax.php").headers(headers).post(body).build()).execute().use { resp ->
             resp.isSuccessful && resp.body.string().contains("\"success\":true")
         }
     } catch (e: Exception) {
@@ -740,7 +739,7 @@ abstract class MadaraNovel :
         cachedPostId(cacheKey(mangaUrl))?.let { return it }
         return try {
             val url = mangaPathTemplate.absolute(baseUrl, manga.url)
-            val response = client.newCall(GET(url, headers)).execute()
+            val response = client.newCall(Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
             val doc = Jsoup.parse(response.use { it.body.string() }, url)
             extractPostId(doc)?.also { cachePostId(mangaUrl, it) }
         } catch (e: Exception) {
@@ -758,7 +757,7 @@ abstract class MadaraNovel :
     private fun absoluteUrl(path: String): String = if (path.startsWith("http://") || path.startsWith("https://")) path else baseUrl + path
 
     private fun fetchNonce(path: String): String? = try {
-        val response = client.newCall(GET(absoluteUrl(path), headers)).execute()
+        val response = client.newCall(Request.Builder().url(absoluteUrl(path)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val html = response.use { it.body.string() }
         Regex("""var\s+user_history_params\s*=\s*\{[^}]*?"nonce"\s*:\s*"(\w+)"""").find(html)
             ?.groupValues?.get(1)

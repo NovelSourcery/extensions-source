@@ -1,30 +1,28 @@
 package keiyoushi.utils
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.NUMBER
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.VOLUME
+import eu.kanade.tachiyomi.source.model.SChapter as LibSChapter
 
-/**
- * Safely set chapter number/volume on an SChapter instance.
- * Uses reflection to remain compatible with any version of extensions-lib.
- * On Tsundoku (which adds chapter number/volume to SChapter), this sets the property directly.
- * On other apps without the property, this silently does nothing.
- */
-
-@Suppress("UNCHECKED_CAST")
 fun SChapter.setNumber(number: String?) {
+    tsundokuExtras[NUMBER] = number
+}
+
+fun SChapter.setVolume(volume: String?) {
+    tsundokuExtras[VOLUME] = volume
+}
+
+// Reflection keeps extensions working in apps whose SChapter has no number or volume.
+internal fun LibSChapter.setStringProperty(name: String, value: String?) {
     try {
-        this::class.java.getMethod("setNumber", String::class.java)
-            .invoke(this, number)
+        this::class.java.getMethod("set$name", String::class.java).invoke(this, value)
     } catch (_: Exception) {
-        // number property not available on this version of extensions-lib
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-fun SChapter.setVolume(number: String?) {
-    try {
-        this::class.java.getMethod("setVolume", String::class.java)
-            .invoke(this, number)
-    } catch (_: Exception) {
-        // volume property not available on this version of extensions-lib
-    }
+internal fun LibSChapter.getStringProperty(name: String): String? = try {
+    this::class.java.getMethod("get$name").invoke(this) as? String
+} catch (_: Exception) {
+    null
 }

@@ -3,21 +3,21 @@ package eu.kanade.tachiyomi.novelextension.en.novelight
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -55,9 +56,9 @@ abstract class Novelight :
     }
     private val hideLocked get() = preferences.getBoolean(PREF_HIDE_LOCKED, true)
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseCatalog(client.get("$baseUrl/catalog/?ordering=popularity&page=$page", headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseCatalog(client.get("$baseUrl/catalog/?ordering=popularity&page=$page", headers, Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseCatalog(client.get("$baseUrl/catalog/?ordering=-time_updated&page=$page", headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseCatalog(client.get("$baseUrl/catalog/?ordering=-time_updated&page=$page", headers, Fetch.DOCUMENT))
 
     private fun parseCatalog(response: Response): MangasPage {
         val doc = response.asJsoup()
@@ -66,7 +67,7 @@ abstract class Novelight :
             SManga.create().apply {
                 title = el.selectFirst("div.title")?.text().orEmpty()
                 url = mangaPath.slug("/" + href.trimStart('/'))
-                thumbnail_url = el.selectFirst("img")?.attr("abs:src")
+                thumbnailUrl = el.selectFirst("img")?.attr("abs:src")
             }
         }
         val currentPage = response.request.url.queryParameter("page")?.toIntOrNull() ?: 1
@@ -86,7 +87,7 @@ abstract class Novelight :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1")?.text().orEmpty()
-        thumbnail_url = doc.selectFirst(".poster > img")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst(".poster > img")?.attr("abs:src")
         description = doc.selectFirst("section.text-info.section > p, section.text-info.section")?.formattedText()
 
         var statusText = ""
@@ -102,10 +103,10 @@ abstract class Novelight :
             }
         }
         status = when {
-            statusText == "cancelled" -> SManga.CANCELLED
-            statusText == "releasing" || translation == "ongoing" -> SManga.ONGOING
-            statusText == "completed" && translation == "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            statusText == "cancelled" -> SManga.Status.CANCELLED
+            statusText == "releasing" || translation == "ongoing" -> SManga.Status.ONGOING
+            statusText == "completed" && translation == "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -114,7 +115,7 @@ abstract class Novelight :
 
     private val chapterNumberPattern: Regex = Regex("""^\s*(?:\d+\s*vol\.?\s*)?\d+\s*chapter\s*[-–—]?\s*""", RegexOption.IGNORE_CASE)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -150,13 +151,12 @@ abstract class Novelight :
                 .addQueryParameter("book_id", bookId)
                 .addQueryParameter("page", sitePage.toString())
                 .build()
-            val req = GET(
-                ajaxUrl,
+            val req = Request.Builder().url(ajaxUrl).headers(
                 headers.newBuilder()
                     .add("Referer", mangaPath.absolute(baseUrl, manga.url))
                     .add("X-Requested-With", "XMLHttpRequest")
                     .build(),
-            )
+            ).cacheControl(DEFAULT_CACHE_CONTROL).build()
             val payload = client.get(req.url, req.headers, Fetch.XHR).body.string().parseAs<HtmlPayload>()
             return Jsoup.parse("<html>${payload.html}</html>", baseUrl).select("a").mapNotNull { a ->
                 val titleEl = a.selectFirst(".title")
@@ -217,8 +217,8 @@ abstract class Novelight :
             SChapter.create().apply {
                 name = it.name
                 url = it.url
-                chapter_number = it.chapter.toFloat()
-                date_upload = parseDate(it.date)
+                chapterNumber = it.chapter.toFloat()
+                dateUpload = parseDate(it.date)
 
                 setNumber(it.chapter.toString())
                 it.volume?.let { volume -> setVolume(volume.toString()) }
@@ -258,13 +258,12 @@ abstract class Novelight :
         // page.url is an absolute /book/chapter/<id> URL; content comes from the read-chapter JSON endpoint.
         val chapterId = page.url.trimEnd('/').substringAfterLast('/')
         val chapterUrl = if (page.url.startsWith("http")) page.url else baseUrl + "/" + page.url.trimStart('/')
-        val req = GET(
-            "$baseUrl/book/ajax/read-chapter/$chapterId",
+        val req = Request.Builder().url("$baseUrl/book/ajax/read-chapter/$chapterId").headers(
             headers.newBuilder()
                 .add("Referer", chapterUrl)
                 .add("X-Requested-With", "XMLHttpRequest")
                 .build(),
-        )
+        ).cacheControl(DEFAULT_CACHE_CONTROL).build()
         val data = client.get(req.url, req.headers, Fetch.XHR).body.string().parseAs<ReadChapter>()
         if (data.content.isBlank()) return ""
         val doc = Jsoup.parse(data.content, baseUrl)

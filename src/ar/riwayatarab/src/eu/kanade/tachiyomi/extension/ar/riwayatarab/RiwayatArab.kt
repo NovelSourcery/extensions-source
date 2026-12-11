@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.ar.riwayatarab
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -69,9 +69,9 @@ abstract class RiwayatArab :
 
     // ==================== Catalogue ====================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = fetchListing(page, sort = SORT_VIEWS)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchListing(page, sort = SORT_VIEWS)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchListing(page, sort = SORT_UPDATED)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchListing(page, sort = SORT_UPDATED)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         var sort = SORT_VIEWS
@@ -125,7 +125,7 @@ abstract class RiwayatArab :
         return response.parseAs<NovelDto>().toSManga().apply { url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -157,7 +157,7 @@ abstract class RiwayatArab :
             // A chapter published mid-walk shifts the pages, which can repeat an entry.
             .distinctBy { it.slug }
             .map { it.toSChapter(slug) }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
             .toList()
     }
 

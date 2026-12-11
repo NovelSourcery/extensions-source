@@ -3,18 +3,18 @@ package eu.kanade.tachiyomi.novelextension.en.r18novel
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferences
@@ -46,9 +46,9 @@ abstract class R18Novel :
 
     private val preferences by lazy { getPreferences() }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseListing("$baseUrl/allvisit/?page=$page")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseListing("$baseUrl/allvisit/?page=$page")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseListing("$baseUrl/dayvisit/?page=$page")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseListing("$baseUrl/dayvisit/?page=$page")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) {
@@ -80,7 +80,7 @@ abstract class R18Novel :
                 setSlugUrl(mangaPath, href)
                 title = card.selectFirst("h3")?.text() ?: card.attr("title")
                 author = card.selectFirst(".folio-spine-author")?.text()
-                thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = card.selectFirst("img")?.absUrl("src")
             }
         }
         val hasNextPage = document.selectFirst("a[aria-label=Next page]:not(.pointer-events-none)") != null
@@ -96,7 +96,7 @@ abstract class R18Novel :
         return parseDetails(document).apply { this.url = id }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -110,15 +110,15 @@ abstract class R18Novel :
 
     private fun parseDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1.folio-detail-title")!!.text()
-        thumbnail_url = document.selectFirst(".folio-detail-cover img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".folio-detail-cover img")?.absUrl("src")
         author = document.selectFirst(".folio-detail-author")?.text()?.takeIf { it.isNotEmpty() }
         genre = document.select(".folio-taxonomy-links a").eachText().distinct().joinToString().takeIf { it.isNotEmpty() }
 
         val facts = document.facts()
         status = when (facts["Status"]?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             document.selectFirst(".folio-synopsis-body")?.formattedText()?.takeIf { it.isNotEmpty() }?.let { append(it).append("\n\n") }
@@ -149,8 +149,8 @@ abstract class R18Novel :
             SChapter.create().apply {
                 setUrlWithoutDomain(chapter.url)
                 name = chapter.title
-                chapter_number = chapter.index.toFloat()
-                if (index == chapters.lastIndex) date_upload = updated
+                chapterNumber = chapter.index.toFloat()
+                if (index == chapters.lastIndex) dateUpload = updated
             }
         }.reversed()
     }

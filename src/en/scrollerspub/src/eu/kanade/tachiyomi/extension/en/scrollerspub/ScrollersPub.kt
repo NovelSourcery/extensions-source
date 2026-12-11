@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.scrollerspub
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stripChapterNumberPrefix
@@ -30,9 +30,9 @@ abstract class ScrollersPub :
 
     override val supportsLatest = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = listNovels(page, "", "popular", "", "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = listNovels(page, "", "popular", "", "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = listNovels(page, "", "updated", "", "")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = listNovels(page, "", "updated", "", "")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = listNovels(
         page,
@@ -64,7 +64,7 @@ abstract class ScrollersPub :
         return fetchDetails(slug).toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -93,8 +93,8 @@ abstract class ScrollersPub :
             SChapter.create().apply {
                 url = chapter.id
                 name = chapter.title.stripChapterNumberPrefix().ifBlank { "Chapter ${chapter.serial}" }
-                chapter_number = chapter.serial?.toFloat() ?: -1f
-                date_upload = chapter.createdAt ?: 0L
+                chapterNumber = chapter.serial?.toFloat() ?: -1f
+                dateUpload = chapter.createdAt ?: 0L
             }
         }.reversed()
     }
@@ -116,14 +116,14 @@ abstract class ScrollersPub :
             url = novel.slug
             title = novel.title
             author = novel.authors
-            thumbnail_url = novel.coverFile?.let { "$baseUrl/static/$it" } ?: novel.coverUrl
+            thumbnailUrl = novel.coverFile?.let { "$baseUrl/static/$it" } ?: novel.coverUrl
             genre = novel.tags.joinToString { tag -> tag.split('-').joinToString(" ") { it.replaceFirstChar(Char::titlecase) } }
             description = novel.synopsis?.let { Jsoup.parse(it).wholeText().trim() }?.ifEmpty { null }
             status = when (novel.status) {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                "hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
     }

@@ -1,7 +1,6 @@
 package novelsourcery.lib.siteparsers.parsers
 
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -13,6 +12,7 @@ import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.nodes.Document
 
@@ -31,7 +31,7 @@ class MythoriaTalesParser : SiteParser {
         val scriptUrl = url.resolve("/$scriptPath")?.toString()
             ?: throw Exception("Failed to build valid script URL")
 
-        val scriptText = client.newCall(GET(scriptUrl, headers)).execute().body.string()
+        val scriptText = client.newCall(Request.Builder().url(scriptUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().body.string()
         val actionHash = Regex("[a-f0-9]{42}").find(scriptText)?.value
             ?: throw Exception("Failed to extract ACTION_HASH")
 
@@ -50,7 +50,7 @@ class MythoriaTalesParser : SiteParser {
 
         val rscBody = """["$slug",$chapterNum]""".toRequestBody("text/plain;charset=UTF-8".toMediaType())
 
-        val rscResponse = client.newCall(POST(urlStr, rscHeaders, rscBody)).execute()
+        val rscResponse = client.newCall(Request.Builder().url(urlStr).headers(rscHeaders).post(rscBody).build()).execute()
         if (!rscResponse.isSuccessful) throw Exception("Failed to fetch chapter: ${rscResponse.code}")
 
         val rscText = rscResponse.body.string().replace(Regex("""(\d+:[{TE])"""), "\n$1")

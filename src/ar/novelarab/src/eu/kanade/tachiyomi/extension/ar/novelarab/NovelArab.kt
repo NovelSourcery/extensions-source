@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.novelextension.ar.novelarab
 
 import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.source.model.Page
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.Page
 
 @Source
 abstract class NovelArab : MadaraNovel() {

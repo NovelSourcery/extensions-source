@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.atsumarunovels
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -107,7 +107,7 @@ class MangaDto(
     fun toSManga(baseUrl: String): SManga = SManga.create().apply {
         url = id
         title = this@MangaDto.title
-        thumbnail_url = getImagePath()?.let {
+        thumbnailUrl = getImagePath()?.let {
             val url = when {
                 it.startsWith("http") -> it
                 it.startsWith("//") -> "https:$it"
@@ -148,11 +148,11 @@ class MangaDto(
         artist = authorsList.filter { it.second == "Artist" }.joinToString { it.first }.ifEmpty { null }
 
         status = when (this@MangaDto.status?.lowercase()?.trim()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "canceled", "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "canceled", "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         setAltTitles(altNames)
@@ -190,10 +190,10 @@ class ChapterDto(
 
     fun toSChapter(mangaId: String, scanlatorName: String?): SChapter = SChapter.create().apply {
         url = "$mangaId/$id"
-        chapter_number = number
+        chapterNumber = number
         name = title
         scanlator = scanlatorName
-        date_upload = dateUploadMillis()
+        dateUpload = dateUploadMillis()
     }
 }
 

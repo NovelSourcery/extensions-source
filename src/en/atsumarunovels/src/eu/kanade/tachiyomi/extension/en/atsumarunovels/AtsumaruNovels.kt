@@ -7,20 +7,20 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
-import eu.kanade.tachiyomi.source.SourceTracker
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.KeiSourceTracker
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -46,7 +46,7 @@ abstract class AtsumaruNovels :
     KeiSource(),
     NovelSource,
     ConfigurableSource,
-    SourceTracker {
+    KeiSourceTracker {
 
     override fun OkHttpClient.Builder.configureClient() = apply {
         rateLimit(2)
@@ -58,9 +58,9 @@ abstract class AtsumaruNovels :
 
     private val prefs by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse("popular", page, "&timeframe=daily")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse("popular", page, "&timeframe=daily")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = browse("recentlyUpdated", page, "")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = browse("recentlyUpdated", page, "")
 
     private suspend fun browse(endpoint: String, page: Int, extra: String): MangasPage {
         val offset = (page - 1) * BROWSE_LIMIT
@@ -163,7 +163,7 @@ abstract class AtsumaruNovels :
 
     private suspend fun fetchAllChapters(id: String): List<ChapterDto> = client.get("$baseUrl/api/manga/allChapters?mangaId=$id", Fetch.XHR).parseAs<AllChaptersDto>().chapters
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -207,9 +207,9 @@ abstract class AtsumaruNovels :
 
         return deduped.map { it.toSChapter(mangaId, it.scanlationMangaId?.let(scanlatorMap::get)) }
             .sortedWith(
-                compareByDescending<SChapter> { it.chapter_number }
+                compareByDescending<SChapter> { it.chapterNumber }
                     .thenBy { it.scanlator }
-                    .thenByDescending { it.date_upload },
+                    .thenByDescending { it.dateUpload },
             )
     }
 

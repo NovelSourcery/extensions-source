@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.multisrc.lightnovelwpnovel
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.setAltTitles
@@ -47,17 +47,17 @@ abstract class LightNovelWPNovel :
 
     protected open fun buildPopularMangaRequest(page: Int): Request {
         val url = "$baseUrl/$seriesPath?page=$page"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildPopularMangaRequest(page)).execute())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildPopularMangaRequest(page)).execute())
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request {
         val url = "$baseUrl/$seriesPath?page=$page&order=latest"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildLatestUpdatesRequest(page)).execute())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaListResponse(client.newCall(buildLatestUpdatesRequest(page)).execute())
 
     protected open fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         var url = if (query.isNotBlank()) {
@@ -85,7 +85,7 @@ abstract class LightNovelWPNovel :
             }
         }
 
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseMangaListResponse(client.newCall(buildSearchMangaRequest(page, query, filters)).execute())
@@ -134,7 +134,7 @@ abstract class LightNovelWPNovel :
                         else -> "/$url"
                     }
                     this.url = mangaPathTemplate.slug(relativeUrl)
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                 }
             } catch (e: Exception) {
                 null
@@ -142,9 +142,9 @@ abstract class LightNovelWPNovel :
         }
     }
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -179,7 +179,7 @@ abstract class LightNovelWPNovel :
     protected open fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         // Get cover from detail page
         val thumbImg = doc.selectFirst(".thumb img, .thumbook img, img.ts-post-image")
-        thumbnail_url = parseImageUrl(thumbImg)
+        thumbnailUrl = parseImageUrl(thumbImg)
 
         // Parse title from multiple sources - always set it since it's lateinit
         title = thumbImg?.attr("title")?.trim()?.takeIf { it.isNotBlank() }
@@ -222,10 +222,10 @@ abstract class LightNovelWPNovel :
         }
 
         status = when {
-            doc.select(".sertostat, .spe, .serl").text().contains("Completed", ignoreCase = true) -> SManga.COMPLETED
-            doc.select(".sertostat, .spe, .serl").text().contains("Ongoing", ignoreCase = true) -> SManga.ONGOING
-            doc.select(".sertostat, .spe, .serl").text().contains("Hiatus", ignoreCase = true) -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            doc.select(".sertostat, .spe, .serl").text().contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
+            doc.select(".sertostat, .spe, .serl").text().contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+            doc.select(".sertostat, .spe, .serl").text().contains("Hiatus", ignoreCase = true) -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -265,9 +265,9 @@ abstract class LightNovelWPNovel :
                     SChapter.create().apply {
                         this.url = url.replace(baseUrl, "")
                         this.name = name
-                        date_upload = parseDate(dateStr)
+                        dateUpload = parseDate(dateStr)
                         if (extractedNumber != null) {
-                            chapter_number = extractedNumber
+                            chapterNumber = extractedNumber
                         }
                     },
                 )
@@ -290,7 +290,7 @@ abstract class LightNovelWPNovel :
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, chapter.url))
 
     override suspend fun fetchPageText(page: Page): String {
-        val response = client.newCall(GET(baseUrl + page.url, headers)).execute()
+        val response = client.newCall(Request.Builder().url(baseUrl + page.url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val html = response.body.string()
         val doc = Jsoup.parse(html)
         checkBlocked(doc)

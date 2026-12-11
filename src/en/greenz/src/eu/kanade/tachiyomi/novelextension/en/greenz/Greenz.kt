@@ -6,15 +6,15 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
@@ -36,9 +36,9 @@ abstract class Greenz :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseNovelList(client.get("$API_URL/novels/trending?page=$page&limit=$PAGE_SIZE", headers, Fetch.XHR))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseNovelList(client.get("$API_URL/novels/trending?page=$page&limit=$PAGE_SIZE", headers, Fetch.XHR))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseNovelList(client.get("$API_URL/novels?page=$page&limit=$PAGE_SIZE", headers, Fetch.XHR))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseNovelList(client.get("$API_URL/novels?page=$page&limit=$PAGE_SIZE", headers, Fetch.XHR))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = "$API_URL/novels".toHttpUrl().newBuilder()
@@ -58,7 +58,7 @@ abstract class Greenz :
 
     override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url.substringBefore("#")
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -188,16 +188,16 @@ abstract class Greenz :
 
             url = "/novels/$slug#$id"
             title = novelName
-            thumbnail_url = cover?.let { API_HOST + it.url }
+            thumbnailUrl = cover?.let { API_HOST + it.url }
             author = novelAuthor
             description = novelDescription
             genre = (genres.map { it.name } + tags.map { it.name }).distinct().filter { it.isNotEmpty() }.joinToString()
             status = when (novelStatus) {
-                "ONGOING" -> SManga.ONGOING
-                "COMPLETED" -> SManga.COMPLETED
-                "HIATUS" -> SManga.ON_HIATUS
-                "DROPPED", "CANCELLED" -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                "ONGOING" -> SManga.Status.ONGOING
+                "COMPLETED" -> SManga.Status.COMPLETED
+                "HIATUS" -> SManga.Status.ON_HIATUS
+                "DROPPED", "CANCELLED" -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
 
             if (!alternativeNames.isNullOrBlank()) {
@@ -227,8 +227,8 @@ abstract class Greenz :
             return SChapter.create().apply {
                 url = "/novels/$novelSlug/$slug#$id"
                 this.name = if (isPremium) "🔒 $chapterTitle" else chapterTitle
-                chapter_number = chapterNumber.toFloatOrNull() ?: -1f
-                date_upload = Instant.parseOrNull(publishedAt)?.toEpochMilliseconds() ?: 0L
+                chapterNumber = this@ChapterDto.chapterNumber.toFloatOrNull() ?: -1f
+                dateUpload = Instant.parseOrNull(publishedAt)?.toEpochMilliseconds() ?: 0L
             }
         }
     }

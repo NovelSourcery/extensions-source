@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.fucknovelpia
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
 import keiyoushi.utils.setNameWithoutNumber
@@ -46,9 +46,9 @@ abstract class FUCKNOVELPIA :
 
     // ======================== Popular ========================
 
-    private fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/?page=$page", headers)
+    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         val document = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT).asJsoup()
 
@@ -60,7 +60,7 @@ abstract class FUCKNOVELPIA :
         return MangasPage(novels, hasNextPage)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     // ======================== Search ========================
 
@@ -90,7 +90,7 @@ abstract class FUCKNOVELPIA :
                             // Calculate inverse page
                             val inversePage = cachedTotalPages - page + 1
                             if (inversePage > 0) {
-                                request = GET(toString().replace("page=$page", "page=$inversePage"), headers)
+                                request = Request.Builder().url(toString().replace("page=$page", "page=$inversePage")).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
                             }
                         }
                     }
@@ -100,7 +100,7 @@ abstract class FUCKNOVELPIA :
             }
         }
 
-        val effectiveRequest = request ?: GET(url, headers)
+        val effectiveRequest = request ?: Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         val document = client.get(effectiveRequest.url, effectiveRequest.headers, Fetch.DOCUMENT).asJsoup()
         parseTotalPages(document)
         val novels = document.select("div.card").mapNotNull { parseNovelCard(it) }
@@ -109,9 +109,9 @@ abstract class FUCKNOVELPIA :
 
     // ======================== Details + Chapters ========================
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -133,7 +133,7 @@ abstract class FUCKNOVELPIA :
             ?: ""
 
         // Cover image
-        thumbnail_url = document.selectFirst("div.cover")?.let { cover ->
+        thumbnailUrl = document.selectFirst("div.cover")?.let { cover ->
             // Check for img tag first
             cover.selectFirst("img")?.attr("src")?.let { imgSrc ->
                 if (imgSrc.startsWith("http")) imgSrc else "$baseUrl$imgSrc"
@@ -160,9 +160,9 @@ abstract class FUCKNOVELPIA :
         // Status
         val statusText = document.selectFirst("ul.info-list li:contains(Status)")?.text()?.lowercase() ?: ""
         status = when {
-            statusText.contains("completed") -> SManga.COMPLETED
-            statusText.contains("ongoing") -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            statusText.contains("completed") -> SManga.Status.COMPLETED
+            statusText.contains("ongoing") -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -190,12 +190,12 @@ abstract class FUCKNOVELPIA :
             chapters.add(
                 SChapter.create().apply {
                     url = chapterPathRegex.find(chapterUrl)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: chapterUrl
-                    chapter_number = chapterNum.toFloat()
+                    chapterNumber = chapterNum.toFloat()
                     setNameWithoutNumber(link.text())
 
                     // Try to get date if available
                     item.selectFirst("span.date, time")?.text()?.let { dateStr ->
-                        date_upload = parseDate(dateStr)
+                        dateUpload = parseDate(dateStr)
                     }
                 },
             )
@@ -334,7 +334,7 @@ abstract class FUCKNOVELPIA :
 
             // Cover handling
             val coverDiv = card.selectFirst("div.cover")
-            thumbnail_url = coverDiv?.let { cover ->
+            thumbnailUrl = coverDiv?.let { cover ->
                 // Check for img tag first
                 cover.selectFirst("img")?.attr("src")?.let { imgSrc ->
                     if (imgSrc.startsWith("http")) imgSrc else "$baseUrl$imgSrc"

@@ -7,19 +7,19 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
@@ -64,12 +64,12 @@ abstract class KdtNovels :
     private val mangaPath = SlugPath("/series/", "/")
     private val chapterPath = SlugPath("/", "/")
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/?page=$page", headers, Fetch.DOCUMENT).asJsoup()
         return document.parseSeriesPage(page)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = "$baseUrl/search/".toHttpUrl().newBuilder()
@@ -90,7 +90,7 @@ abstract class KdtNovels :
             SManga.create().apply {
                 title = card.selectFirst("h3")!!.text()
                 url = mangaPath.slug(card.attr("href"))
-                thumbnail_url = decodeImgSrc(card.selectFirst("img")?.attr("src"))
+                thumbnailUrl = decodeImgSrc(card.selectFirst("img")?.attr("src"))
             }
         }
         val hasNextPage = selectFirst("a[href*=\"page=${page + 1}\"]") != null
@@ -107,7 +107,7 @@ abstract class KdtNovels :
         return parseMangaDetails(response.asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -122,7 +122,7 @@ abstract class KdtNovels :
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
         document.select("noscript").remove()
         title = document.selectFirst("h1")!!.text()
-        thumbnail_url = decodeImgSrc(document.selectFirst(COVER_SELECTOR)?.attr("src"))
+        thumbnailUrl = decodeImgSrc(document.selectFirst(COVER_SELECTOR)?.attr("src"))
 
         val infoParagraph = document.select("p")
             .firstOrNull { it.selectFirst("svg") == null && it.selectFirst("span") != null }
@@ -134,10 +134,10 @@ abstract class KdtNovels :
 
         val badge = document.selectFirst("h1")?.parent()?.selectFirst("span")?.ownText()
         status = when (badge?.lowercase()) {
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped" -> SManga.CANCELLED
-            else -> SManga.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.ONGOING
         }
 
         // The RSC synopsis is sometimes an outlined text chunk split across scripts, so read the rendered DOM.
@@ -330,7 +330,7 @@ private class ChapterDto(
         if (locked && !showLocked) return null
         return SChapter.create().apply {
             url = slug
-            chapter_number = number
+            chapterNumber = number
             name = buildString {
                 if (locked) append("🔒 ")
                 if (volume.isNotBlank()) append(volume).append(" ")

@@ -2,19 +2,19 @@ package eu.kanade.tachiyomi.novelextension.en.genesisstudio
 
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferences
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -69,17 +69,17 @@ abstract class GenesisStudio :
             .addQueryParameter("fields", listFields)
             .addQueryParameter("limit", "-1")
             .build()
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = novelsListRequest()
         return parseNovelsList(client.get(request.url, request.headers, Fetch.XHR), null)
     }
 
     // No separate "latest" feed exists (single unpaginated catalog call); supportsLatest is
     // false so this is never actually invoked, but KeiSource requires an implementation.
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = novelsListRequest()
         return parseNovelsList(client.get(request.url, request.headers, Fetch.XHR), null)
     }
@@ -102,7 +102,7 @@ abstract class GenesisStudio :
             SManga.create().apply {
                 this.title = title
                 this.url = "$abbreviation|$id|$slug"
-                thumbnail_url = coverUrl(item)
+                thumbnailUrl = coverUrl(item)
             }
         }
         val filtered = if (query.isNullOrBlank()) mangas else mangas.filter { normalize(it.title).contains(normalize(query)) }
@@ -139,15 +139,15 @@ abstract class GenesisStudio :
 
     private fun buildMangaDetailsRequest(manga: SManga): Request {
         val abbreviation = manga.url.substringBefore('|')
-        return GET("$baseUrl/api/directus/novels/by-abbreviation/$abbreviation", headers)
+        return Request.Builder().url("$baseUrl/api/directus/novels/by-abbreviation/$abbreviation").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private fun buildChapterListRequest(manga: SManga): Request {
         val id = manga.url.split('|').getOrElse(1) { "" }
-        return GET("$baseUrl/api/novels-chapter/$id", headers)
+        return Request.Builder().url("$baseUrl/api/novels-chapter/$id").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -185,18 +185,18 @@ abstract class GenesisStudio :
         return SManga.create().apply {
             title = data["novel_title"]!!.jsonPrimitive.content
             url = "$abbreviation|$id|$slug"
-            thumbnail_url = coverUrl(data)
+            thumbnailUrl = coverUrl(data)
             description = data["synopsis"]?.jsonPrimitive?.contentOrNull
             author = data["author"]?.jsonPrimitive?.contentOrNull
             genre = data["genres"]?.jsonArray
                 ?.mapNotNull { it.jsonObject["genres_id"]?.jsonObject?.get("label")?.jsonPrimitive?.contentOrNull }
                 ?.joinToString()
             status = when (data["serialization"]?.jsonPrimitive?.contentOrNull?.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "hiatus" -> SManga.ON_HIATUS
-                "dropped", "cancelled" -> SManga.CANCELLED
-                "completed" -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "hiatus" -> SManga.Status.ON_HIATUS
+                "dropped", "cancelled" -> SManga.Status.CANCELLED
+                "completed" -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -220,7 +220,7 @@ abstract class GenesisStudio :
                     append("Chapter ${number.toString().removeSuffix(".0")}")
                     if (title.isNotBlank()) append(": $title")
                 }
-                chapter_number = number.toFloat()
+                chapterNumber = number.toFloat()
                 url = "$novelId|$chapterId"
             }
         }.reversed()

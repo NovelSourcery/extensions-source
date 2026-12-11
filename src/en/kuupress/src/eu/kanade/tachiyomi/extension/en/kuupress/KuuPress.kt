@@ -4,22 +4,21 @@ import android.content.SharedPreferences
 import android.util.Base64
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
-import eu.kanade.tachiyomi.source.SourceTracker
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.KeiSourceTracker
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.stripChapterNumberPrefix
@@ -33,9 +32,11 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 
@@ -44,7 +45,7 @@ abstract class KuuPress :
     KeiSource(),
     NovelSource,
     ConfigurableSource,
-    SourceTracker {
+    KeiSourceTracker {
 
     private val apiBase = "https://api-kp.kuupress.com/api/public"
     private val mediaProxyBase = "https://api-kp.kuupress.com"
@@ -70,7 +71,7 @@ abstract class KuuPress :
     override fun Headers.Builder.configureHeaders(): Headers.Builder = this
         .add("Accept", "application/json, text/plain, */*")
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$apiBase/novels_trending".toHttpUrl().newBuilder()
             .addQueryParameter("limit", "100")
             .build()
@@ -78,7 +79,7 @@ abstract class KuuPress :
         return parseNovelArrayResponse(body, key = "data", hasMore = false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$apiBase/latest-updates".toHttpUrl().newBuilder()
             .addQueryParameter("per_page", "15")
             .addQueryParameter("page", page.toString())
@@ -112,7 +113,7 @@ abstract class KuuPress :
             SManga.create().apply {
                 title = cleanHtml(data.str("title").orEmpty())
                 this.url = resolvedSlug
-                thumbnail_url = coverUrlFrom(data)
+                thumbnailUrl = coverUrlFrom(data)
             }
         } catch (_: Exception) {
             null
@@ -133,7 +134,7 @@ abstract class KuuPress :
             return parseNovelArrayResponse(body, key = "results", hasMore = false)
         }
 
-        return getLatestUpdates(page)
+        return getLatestMangaList(page)
     }
 
     /**
@@ -149,7 +150,7 @@ abstract class KuuPress :
         .removePrefix("read/")
         .trim('/')
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -198,13 +199,13 @@ abstract class KuuPress :
             title = cleanHtml(data.str("title").orEmpty())
             this.url = data.str("slug").orEmpty()
             author = authorName
-            thumbnail_url = coverUrlFrom(data)
+            thumbnailUrl = coverUrlFrom(data)
             status = when (data.str("novel_status")?.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                "hiatus" -> SManga.ON_HIATUS
-                "dropped" -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                "dropped" -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
             genre = (genres + tags).distinctBy { it.lowercase() }.joinToString()
             description = buildString {
@@ -400,7 +401,7 @@ abstract class KuuPress :
             // Laravel Sanctum CSRF: mirror the XSRF-TOKEN cookie into the header
             xsrfToken()?.let { set("X-XSRF-TOKEN", it) }
         }.build()
-        val response = client.newCall(POST("$apiBase/novels/$slug/bookmark", requestHeaders)).execute()
+        val response = client.newCall(Request.Builder().url("$apiBase/novels/$slug/bookmark").headers(requestHeaders).post(FormBody.Builder().build()).build()).execute()
         val body = response.use { it.body.string() }
         if (!response.isSuccessful) {
             null
@@ -420,7 +421,7 @@ abstract class KuuPress :
             .find { it.name == "XSRF-TOKEN" }?.value
         val raw = read() ?: run {
             runCatching {
-                client.newCall(GET("$mediaProxyBase/sanctum/csrf-cookie", headers)).execute().close()
+                client.newCall(Request.Builder().url("$mediaProxyBase/sanctum/csrf-cookie").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().close()
             }
             read()
         } ?: return null
@@ -461,7 +462,7 @@ abstract class KuuPress :
             SManga.create().apply {
                 this.title = title
                 this.url = slug
-                this.thumbnail_url = coverUrlFrom(obj)
+                this.thumbnailUrl = coverUrlFrom(obj)
                 this.author = obj.str("author_name")?.takeIf { it.isNotBlank() }
                     ?: obj["author"]?.jsonObject?.str("name")
             }
@@ -500,7 +501,7 @@ abstract class KuuPress :
                     ?: fallbackSort
                 fallbackSort++
 
-                val chapterNumber = chapterNumberFromTitle(chapterTitle) ?: sortOrder.toFloat()
+                val number = chapterNumberFromTitle(chapterTitle) ?: sortOrder.toFloat()
                 val sortKey = volumeSequence.toLong() * 100_000L + sortOrder.toLong()
 
                 val locked = chapter.bool("is_locked") ?: chapter.bool("locked") ?: false
@@ -529,8 +530,8 @@ abstract class KuuPress :
                     }
                     url = "$chapterId/$chapterSlug"
                     name = visibleTitle.stripChapterNumberPrefix().ifBlank { "Chapter $sortOrder" }
-                    chapter_number = chapterNumber
-                    date_upload = parseDate(chapter.str("scheduled_for") ?: chapter.str("created_at"))
+                    chapterNumber = number
+                    dateUpload = parseDate(chapter.str("scheduled_for") ?: chapter.str("created_at"))
                 }
                 records.add(ChapterRecord(sChapter, sortKey))
             }

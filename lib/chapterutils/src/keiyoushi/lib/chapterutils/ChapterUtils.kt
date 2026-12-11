@@ -1,6 +1,6 @@
 package keiyoushi.lib.chapterutils
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.SChapter
 import org.jsoup.nodes.Document
 
 // ── High-level entry point ────────────────────────────────────────────────────

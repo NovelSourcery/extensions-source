@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.novelextension.en.lightnovelto
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.SChapter
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -21,7 +21,7 @@ class ChapterDto(
     fun toSChapter(novelSlug: String) = SChapter.create().apply {
         url = "$novelSlug/$slug"
         name = title?.takeIf { it.isNotBlank() } ?: "Chapter ${number.toString().removeSuffix(".0")}"
-        chapter_number = number
-        date_upload = Instant.tryParse(createdAt)
+        chapterNumber = number
+        dateUpload = Instant.tryParse(createdAt)
     }
 }

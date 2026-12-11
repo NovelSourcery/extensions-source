@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.novelextension.en.boxnovel
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.SChapter
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -23,8 +23,8 @@ class ChapterDto(
         // The old Madara source stored the site path, keeping it matches chapters already in libraries.
         url = "/read/$novelSlug/$slug/"
         name = chapterName()
-        chapter_number = chapterNumber ?: -1f
-        date_upload = Instant.tryParse(publishedAt)
+        chapterNumber = this@ChapterDto.chapterNumber ?: -1f
+        dateUpload = Instant.tryParse(publishedAt)
     }
 
     // titleExtend is either a full title ("Chapter 12: Name") or the number followed by the name ("12 Name").

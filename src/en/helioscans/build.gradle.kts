@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Helheim Scans"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         name = "Helheim Scans"

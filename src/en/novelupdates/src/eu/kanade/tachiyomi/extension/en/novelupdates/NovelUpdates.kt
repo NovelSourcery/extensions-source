@@ -3,25 +3,25 @@
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
-import eu.kanade.tachiyomi.source.SourceTracker
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.KeiSourceTracker
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.json.JsonElement
 import novelsourcery.lib.siteparsers.SiteParserRegistry
@@ -41,7 +41,7 @@ abstract class NovelUpdates :
     KeiSource(),
     NovelSource,
     ConfigurableSource,
-    SourceTracker {
+    KeiSourceTracker {
 
     override val supportsLatest = true
 
@@ -195,14 +195,14 @@ abstract class NovelUpdates :
     ) {
         if (!preferences.getBoolean(PREF_ENABLE_TRACKING, false)) return
         val target = changedChapters
-            .filter { it.chapter_number > 0f }
-            .maxByOrNull { it.chapter_number }
+            .filter { it.chapterNumber > 0f }
+            .maxByOrNull { it.chapterNumber }
             ?: changedChapters.lastOrNull()
             ?: return
 
         if (preferences.getBoolean(PREF_PROTECT_HIGHEST, true)) {
             val cached = highestTrackedNumber(cacheKey(mangaPathTemplate.resolve(manga.url)))
-            if (cached != null && target.chapter_number <= cached) return
+            if (cached != null && target.chapterNumber <= cached) return
         }
 
         val novelId = resolveNovelId(manga) ?: return
@@ -214,12 +214,12 @@ abstract class NovelUpdates :
         }
 
         if (preferences.getBoolean(PREF_TRACK_NOTES, false)) {
-            val chapterCount = target.chapter_number.toInt().coerceAtLeast(1)
+            val chapterCount = target.chapterNumber.toInt().coerceAtLeast(1)
             anySuccess = updateNotesProgress(novelId, chapterCount, manga = manga) || anySuccess
         }
 
         if (anySuccess) {
-            recordHighestTracked(cacheKey(mangaPathTemplate.resolve(manga.url)), target.chapter_number)
+            recordHighestTracked(cacheKey(mangaPathTemplate.resolve(manga.url)), target.chapterNumber)
         }
     }
 
@@ -232,8 +232,8 @@ abstract class NovelUpdates :
         if (!preferences.getBoolean(PREF_ENABLE_TRACKING, false)) return
         if (!preferences.getBoolean(PREF_TRACK_UNREAD, false)) return
         val target = changedChapters
-            .filter { it.chapter_number > 0f }
-            .minByOrNull { it.chapter_number }
+            .filter { it.chapterNumber > 0f }
+            .minByOrNull { it.chapterNumber }
             ?: changedChapters.firstOrNull()
             ?: return
         val novelId = resolveNovelId(manga) ?: return
@@ -406,17 +406,17 @@ abstract class NovelUpdates :
         private const val PREF_HIGHEST_CACHE = "pref_highest_tracked_cache"
     }
 
-    private fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/series-ranking/?rank=popmonth&pg=$page", headers)
+    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/series-ranking/?rank=popmonth&pg=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         val doc = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelsFromSearch(doc, popularRequest.url, page)
     }
 
-    private fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/series-finder/?sf=1&sort=sdate&order=desc&pg=$page", headers)
+    private fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/series-finder/?sf=1&sort=sdate&order=desc&pg=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         val doc = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelsFromSearch(doc)
@@ -431,7 +431,7 @@ abstract class NovelUpdates :
         } else {
             buildFilterUrl(page, filters)
         }
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -450,7 +450,7 @@ abstract class NovelUpdates :
 
             SManga.create().apply {
                 title = titleElement.text()
-                thumbnail_url = element.select("img").attr("src")
+                thumbnailUrl = element.select("img").attr("src")
                 url = mangaPathTemplate.slug(novelUrl.removePrefix(baseUrl))
             }
         }
@@ -482,9 +482,9 @@ abstract class NovelUpdates :
         return parseMangaDetails(doc, requestPath).apply { this.url = mangaPathTemplate.slug(requestPath) }
     }
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -516,16 +516,16 @@ abstract class NovelUpdates :
 
         return SManga.create().apply {
             title = doc.select(".seriestitlenu").text().ifEmpty { "Untitled or invalid" }
-            thumbnail_url = doc.select(".wpb_wrapper img").attr("src")
+            thumbnailUrl = doc.select(".wpb_wrapper img").attr("src")
 
             author = doc.select("#authtag").joinToString { it.text() }
 
             genre = doc.select("#seriesgenre a").joinToString { it.text() }
 
             status = when {
-                doc.select("#editstatus").text().contains("Ongoing", ignoreCase = true) -> SManga.ONGOING
-                doc.select("#editstatus").text().contains("Completed", ignoreCase = true) -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                doc.select("#editstatus").text().contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+                doc.select("#editstatus").text().contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
 
             val type = doc.select("#showtype").text()
@@ -585,7 +585,7 @@ abstract class NovelUpdates :
             SChapter.create().apply {
                 name = chapterName
                 url = linkElement.absUrl("href")
-                date_upload = 0L
+                dateUpload = 0L
             }
         }
     }

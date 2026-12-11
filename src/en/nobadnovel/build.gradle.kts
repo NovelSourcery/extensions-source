@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "NoBadNovel"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://www.nobadnovel.com"

@@ -4,18 +4,18 @@ import android.content.SharedPreferences
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.lib.chapterutils.paginatedChapterList
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.json.JsonElement
@@ -90,11 +90,11 @@ abstract class MzNovels :
 
     private fun buildPopularMangaUrl(page: Int): String = buildSearchMangaUrl(page, "", getFilterList(null))
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseSearchResponse(client.get(buildPopularMangaUrl(page), headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseSearchResponse(client.get(buildPopularMangaUrl(page), headers, Fetch.DOCUMENT))
 
     private fun buildLatestUpdatesUrl(page: Int): String = "$baseUrl/latest-updates/?page=$page"
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseSearchResponse(client.get(buildLatestUpdatesUrl(page), headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseSearchResponse(client.get(buildLatestUpdatesUrl(page), headers, Fetch.DOCUMENT))
     // ======================== Search ========================
 
     private fun buildSearchMangaUrl(page: Int, query: String, filters: FilterList): String {
@@ -152,7 +152,7 @@ abstract class MzNovels :
             SManga.create().apply {
                 this.title = title
                 this.url = mangaSlug(novelUrl.removePrefix(baseUrl))
-                thumbnail_url = when {
+                thumbnailUrl = when {
                     coverUrl.isEmpty() -> ""
                     coverUrl.startsWith("http") -> coverUrl
                     coverUrl == "/media/avatars/default.png" -> ""
@@ -173,7 +173,7 @@ abstract class MzNovels :
 
     private fun buildMangaDetailsUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -198,7 +198,7 @@ abstract class MzNovels :
         return SManga.create().apply {
             title = doc.selectFirst("h1.novel-title")?.text() ?: "Untitled"
 
-            thumbnail_url = doc.selectFirst("img#novel-cover-image")?.attr("src")?.let { src ->
+            thumbnailUrl = doc.selectFirst("img#novel-cover-image")?.attr("src")?.let { src ->
                 when {
                     src.startsWith("http") -> src
                     src == "/media/avatars/default.png" -> ""
@@ -238,8 +238,8 @@ abstract class MzNovels :
             // Status
             val statusIndicator = doc.selectFirst("span.status-indicator")
             status = when {
-                statusIndicator?.hasClass("completed") == true -> SManga.COMPLETED
-                else -> SManga.ONGOING
+                statusIndicator?.hasClass("completed") == true -> SManga.Status.COMPLETED
+                else -> SManga.Status.ONGOING
             }
 
             // Summary
@@ -275,7 +275,7 @@ abstract class MzNovels :
                 SChapter.create().apply {
                     name = chapterLink.text()
                     url = chapterLink.attr("href").removePrefix(baseUrl)
-                    date_upload = 0L
+                    dateUpload = 0L
                 }
             }
 
@@ -295,7 +295,7 @@ abstract class MzNovels :
         )
 
         return merged.mapIndexed { index, chapter ->
-            chapter.apply { chapter_number = (merged.size - index).toFloat() }
+            chapter.apply { chapterNumber = (merged.size - index).toFloat() }
         }
     }
 

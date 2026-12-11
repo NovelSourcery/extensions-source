@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.en.novelrest
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stripChapterNumberPrefix
@@ -36,9 +36,9 @@ abstract class NovelRest :
 
     private val apiUrl get() = "$baseUrl/api/lnreader"
 
-    override suspend fun getPopularManga(page: Int): MangasPage = listNovels(page, "", "popular", "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = listNovels(page, "", "popular", "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = listNovels(page, "", "latest", "")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = listNovels(page, "", "latest", "")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = listNovels(
         page,
@@ -59,7 +59,7 @@ abstract class NovelRest :
             SManga.create().apply {
                 this.url = novel.slug
                 title = novel.title
-                thumbnail_url = novel.coverImage
+                thumbnailUrl = novel.coverImage
             }
         }
         return MangasPage(mangas, result.pagination?.hasMore ?: (mangas.size >= PAGE_SIZE))
@@ -73,7 +73,7 @@ abstract class NovelRest :
         return fetchNovel(slug).toSManga().apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -85,8 +85,8 @@ abstract class NovelRest :
                 SChapter.create().apply {
                     url = "${manga.url}/${chapter.number}"
                     name = chapter.title?.stripChapterNumberPrefix()?.ifBlank { null } ?: "Chapter ${chapter.number}"
-                    chapter_number = chapter.number.toFloat()
-                    date_upload = DateTimeFormatter.ISO_OFFSET_DATE_TIME.tryParseDate(chapter.createdAt)
+                    chapterNumber = chapter.number.toFloat()
+                    dateUpload = DateTimeFormatter.ISO_OFFSET_DATE_TIME.tryParseDate(chapter.createdAt)
                 }
             }.reversed()
         } else {
@@ -102,14 +102,14 @@ abstract class NovelRest :
         return SManga.create().apply {
             title = novel.title
             author = novel.author
-            thumbnail_url = novel.coverImage
+            thumbnailUrl = novel.coverImage
             description = novel.description
             genre = novel.genres.mapNotNull { it.name() }.joinToString()
             status = when (novel.status) {
-                "ONGOING" -> SManga.ONGOING
-                "COMPLETED" -> SManga.COMPLETED
-                "HIATUS" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "ONGOING" -> SManga.Status.ONGOING
+                "COMPLETED" -> SManga.Status.COMPLETED
+                "HIATUS" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
     }

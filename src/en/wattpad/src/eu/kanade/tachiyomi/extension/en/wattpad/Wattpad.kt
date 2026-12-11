@@ -8,15 +8,15 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.Serializable
@@ -52,9 +52,9 @@ abstract class Wattpad :
 
     // region Browse (Popular / Latest / Search)
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseStories(client.get(browseUrl("hot", page), headers, Fetch.XHR))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseStories(client.get(browseUrl("hot", page), headers, Fetch.XHR))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseStories(client.get(browseUrl("new", page), headers, Fetch.XHR))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseStories(client.get(browseUrl("new", page), headers, Fetch.XHR))
 
     private fun browseUrl(filter: String, page: Int, category: Int = 0): String {
         val offset = (page - 1) * LIMIT
@@ -118,7 +118,7 @@ abstract class Wattpad :
     private fun storyId(mangaUrl: String): String = STORY_ID_REGEX.find(mangaUrl)?.groupValues?.get(1)
         ?: throw Exception("Could not resolve Wattpad story id from $mangaUrl")
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -140,10 +140,10 @@ abstract class Wattpad :
 
     private fun parseMangaDetails(story: StoryDetails): SManga = SManga.create().apply {
         title = story.title
-        thumbnail_url = story.cover
+        thumbnailUrl = story.cover
         author = story.user?.fullname?.ifBlank { story.user.name } ?: story.user?.name
         genre = story.tags.joinToString()
-        status = if (story.completed) SManga.COMPLETED else SManga.ONGOING
+        status = if (story.completed) SManga.Status.COMPLETED else SManga.Status.ONGOING
         description = buildString {
             if (story.isPaywalled) append("!! Contains Paid Chapters !!\n\n")
             append(story.description.orEmpty())
@@ -156,8 +156,8 @@ abstract class Wattpad :
             SChapter.create().apply {
                 name = if (part.restricted) "🔒 ${part.title}" else part.title
                 url = "/apiv2/storytext?id=${part.id}&include_paragraph_id=1"
-                chapter_number = (i + 1).toFloat()
-                date_upload = parseDate(part.createDate)
+                chapterNumber = (i + 1).toFloat()
+                dateUpload = parseDate(part.createDate)
             }
         }.reversed()
     }
@@ -186,7 +186,7 @@ abstract class Wattpad :
     private fun WattpadStory.toSManga() = SManga.create().apply {
         title = this@toSManga.title
         url = mangaPath.slug(this@toSManga.url.removePrefix(baseUrl))
-        thumbnail_url = cover
+        thumbnailUrl = cover
     }
 
     // endregion

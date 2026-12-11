@@ -14,7 +14,6 @@
 # own novel-specific bits are, so a name match here would mean we made it,
 # not that kei's version should be skipped).
 lib/chapterutils
-lib/clipstudioreader
 lib/siteparsers
 lib/synchrony
 lib/unpacker
@@ -31,7 +30,7 @@ core/src/main/AndroidManifest.xml
 core/src/main/kotlin/eu/kanade/tachiyomi/source/NovelSource.kt
 core/src/main/kotlin/eu/kanade/tachiyomi/source/SourceTracker.kt
 core/src/main/kotlin/keiyoushi/utils/ChapterName.kt
-core/src/main/kotlin/keiyoushi/utils/Jsoup.kt
+core/src/main/kotlin/keiyoushi/source/KeiSourceTracker.kt
 core/src/main/kotlin/keiyoushi/utils/SChapterExt.kt
 core/src/main/kotlin/keiyoushi/utils/SMangaExt.kt
 gradle/ns.versions.toml

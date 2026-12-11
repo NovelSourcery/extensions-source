@@ -16,10 +16,8 @@ internal val Project.kei get() = ns
 
 internal var Project.baseVersionCode: Int
     get() = the<KeiyoushiThemeExtension>().baseVersionCode.get()
-    set(value) { the<KeiyoushiThemeExtension>().baseVersionCode.set(value) }
-
-internal var Project.libVersion: String
-    get() = the<KeiyoushiThemeExtension>().libVersion.get()
-    set(value) { the<KeiyoushiThemeExtension>().libVersion.set(value) }
+    set(value) {
+        the<KeiyoushiThemeExtension>().baseVersionCode.set(value)
+    }
 
 internal fun Project.spotlessTaskName() = if (providers.environmentVariable("CI").orNull != "true") "spotlessApply" else "spotlessCheck"

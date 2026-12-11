@@ -4,25 +4,24 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.RateLimited
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
@@ -81,16 +80,16 @@ abstract class Ranobes :
     // ======================== Popular ========================
 
     protected open fun buildPopularMangaRequest(page: Int): Request = if (page == 1) {
-        GET("$baseUrl/ranking/", headers)
+        Request.Builder().url("$baseUrl/ranking/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     } else {
         val formBody = FormBody.Builder()
             .add("cstart", page.toString())
             .add("ajax", "true")
             .build()
-        POST("$baseUrl/ranking/", headers, formBody)
+        Request.Builder().url("$baseUrl/ranking/").headers(headers).post(formBody).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val response = client.newCall(buildPopularMangaRequest(page)).execute()
         val document = response.asJsoup()
 
@@ -100,7 +99,7 @@ abstract class Ranobes :
                 url = mangaPathTemplate.slug(link.attr("href").removePrefix(baseUrl))
                 title = link.text()
 
-                thumbnail_url = article.selectFirst("figure img")?.attr("src")?.let {
+                thumbnailUrl = article.selectFirst("figure img")?.attr("src")?.let {
                     if (it.startsWith("http")) it else baseUrl + it
                 }
 
@@ -118,9 +117,9 @@ abstract class Ranobes :
     }
     // ======================== Latest ========================
 
-    protected open fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/updates/page/$page/", headers)
+    protected open fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/updates/page/$page/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         val response = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT)
         val document = response.asJsoup()
@@ -142,7 +141,7 @@ abstract class Ranobes :
                 url = mangaPathTemplate.slug(resolvedHref)
                 title = block.selectFirst("h3.title")?.text() ?: ""
 
-                thumbnail_url = block.selectFirst("i.image.cover")?.attr("style")?.let {
+                thumbnailUrl = block.selectFirst("i.image.cover")?.attr("style")?.let {
                     extractBackgroundUrl(it)
                 }
             }
@@ -177,12 +176,12 @@ abstract class Ranobes :
                 "dateAsc" -> "o/"
                 else -> ""
             }
-            return GET("$baseUrl/tags/genre/$genreId/${if (page > 1) "page/$page/" else ""}", headers)
+            return Request.Builder().url("$baseUrl/tags/genre/$genreId/${if (page > 1) "page/$page/" else ""}").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         // Status filter (Browse page)
         if (!statusId.isNullOrEmpty()) {
-            return GET("$baseUrl/novels/$statusId${if (page > 1) "page/$page/" else ""}", headers)
+            return Request.Builder().url("$baseUrl/novels/$statusId${if (page > 1) "page/$page/" else ""}").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         if (query.isNotBlank()) {
@@ -191,7 +190,7 @@ abstract class Ranobes :
             } else {
                 "$baseUrl/search/${URLEncoder.encode(query, "UTF-8")}/page/$page/"
             }
-            return GET(url, headers)
+            return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         // Default to popular
@@ -216,7 +215,7 @@ abstract class Ranobes :
                 url = mangaPathTemplate.slug(link.attr("href").removePrefix(baseUrl))
                 title = link.text()
 
-                thumbnail_url = article.selectFirst("figure.cover")?.attr("style")?.let {
+                thumbnailUrl = article.selectFirst("figure.cover")?.attr("style")?.let {
                     extractBackgroundUrl(it)
                 }
 
@@ -227,9 +226,9 @@ abstract class Ranobes :
                 // Status from link
                 val statusLink = article.selectFirst("a[title*=translated]")?.text()?.lowercase() ?: ""
                 status = when {
-                    statusLink.contains("completed") -> SManga.COMPLETED
-                    statusLink.contains("ongoing") -> SManga.ONGOING
-                    else -> SManga.UNKNOWN
+                    statusLink.contains("completed") -> SManga.Status.COMPLETED
+                    statusLink.contains("ongoing") -> SManga.Status.ONGOING
+                    else -> SManga.Status.UNKNOWN
                 }
             }
         }
@@ -253,7 +252,7 @@ abstract class Ranobes :
                 url = mangaPathTemplate.slug(link.attr("href").removePrefix(baseUrl))
                 title = link.text()
 
-                thumbnail_url = article.selectFirst("figure img, figure.cover")?.let {
+                thumbnailUrl = article.selectFirst("figure img, figure.cover")?.let {
                     it.attr("src").ifEmpty { extractBackgroundUrl(it.attr("style") ?: "") }
                 }?.let { if (it.startsWith("http")) it else baseUrl + it }
 
@@ -270,9 +269,9 @@ abstract class Ranobes :
     }
     // ======================== Details ========================
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -299,7 +298,7 @@ abstract class Ranobes :
             title = document.selectFirst("h1.title")?.ownText() ?: ""
 
             // Cover
-            thumbnail_url = document.selectFirst("div.poster img")?.attr("src")?.let {
+            thumbnailUrl = document.selectFirst("div.poster img")?.attr("src")?.let {
                 if (it.startsWith("http")) it else baseUrl + it
             }
 
@@ -310,10 +309,10 @@ abstract class Ranobes :
             val statusCoo = document.selectFirst("li:contains(Status in COO) a")?.text()?.lowercase() ?: ""
             val statusTrans = document.selectFirst("li:contains(Translation) a")?.text()?.lowercase() ?: ""
             status = when {
-                statusTrans.contains("completed") -> SManga.COMPLETED
-                statusCoo.contains("completed") && statusTrans.contains("ongoing") -> SManga.ONGOING
-                statusTrans.contains("ongoing") -> SManga.ONGOING
-                else -> SManga.UNKNOWN
+                statusTrans.contains("completed") -> SManga.Status.COMPLETED
+                statusCoo.contains("completed") && statusTrans.contains("ongoing") -> SManga.Status.ONGOING
+                statusTrans.contains("ongoing") -> SManga.Status.ONGOING
+                else -> SManga.Status.UNKNOWN
             }
 
             // Genres - combine genres, events, and tags
@@ -355,7 +354,7 @@ abstract class Ranobes :
 
     private fun buildChapterListRequest(manga: SManga): Request {
         val novelId = mangaPathTemplate.resolve(manga.url).substringAfter("/novels/").substringBefore("-")
-        return GET("$baseUrl/chapters/$novelId/", headers)
+        return Request.Builder().url("$baseUrl/chapters/$novelId/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     private suspend fun fetchAllChapters(manga: SManga, existingChapters: List<SChapter>): List<SChapter> {
@@ -459,7 +458,7 @@ abstract class Ranobes :
                             val dateStr = chapterObj.optString("date", "")
                                 .ifEmpty { chapterObj.optString("created_at", "") }
                                 .ifEmpty { chapterObj.optString("published_at", "") }
-                            date_upload = if (dateStr.isNotEmpty()) {
+                            dateUpload = if (dateStr.isNotEmpty()) {
                                 try {
                                     java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ENGLISH)
                                         .parse(dateStr)?.time ?: 0L
@@ -479,7 +478,7 @@ abstract class Ranobes :
                             }
 
                             val numMatch = Regex("""Chapter\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE).find(name)
-                            chapter_number = numMatch?.groupValues?.getOrNull(1)?.toFloatOrNull()
+                            chapterNumber = numMatch?.groupValues?.getOrNull(1)?.toFloatOrNull()
                                 ?: chapterObj.optDouble("chapter_number", 0.0).toFloat()
                                     .let { if (it == 0f) chapterObj.optInt("num", 0).toFloat() else it }
                         }
@@ -496,10 +495,10 @@ abstract class Ranobes :
                 name = link.selectFirst("h6.title")?.text() ?: link.attr("title")
 
                 val numMatch = Regex("""Chapter\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE).find(name)
-                chapter_number = numMatch?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
+                chapterNumber = numMatch?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: 0f
 
                 val dateText = link.selectFirst("small span.comment-count")?.text() ?: ""
-                date_upload = parseRelativeDate(dateText)
+                dateUpload = parseRelativeDate(dateText)
             }
         }
     }

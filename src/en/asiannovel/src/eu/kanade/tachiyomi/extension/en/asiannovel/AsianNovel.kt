@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.asiannovel
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.jsonInstance
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -37,7 +37,7 @@ abstract class AsianNovel :
 
     // ======================== Popular ========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val pageStr = if (page > 1) "page/$page/" else ""
         val response = client.get("$baseUrl/$pageStr?s=&post_type=fcn_story&orderby=comment_count&order=desc", headers, Fetch.DOCUMENT)
         return parseSearchResults(response.asJsoup())
@@ -45,7 +45,7 @@ abstract class AsianNovel :
 
     // ======================== Latest ========================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val pageStr = if (page > 1) "page/$page/" else ""
         val response = client.get("$baseUrl/$pageStr?s=&post_type=fcn_story&orderby=modified&order=desc", headers, Fetch.DOCUMENT)
         return parseSearchResults(response.asJsoup())
@@ -173,9 +173,9 @@ abstract class AsianNovel :
 
     // ======================== Details + Chapters ========================
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -200,11 +200,11 @@ abstract class AsianNovel :
                 return SManga.create().apply {
                     url = mangaPath.slug(response.request.url.encodedPath)
                     title = schema.name
-                    thumbnail_url = schema.image?.firstOrNull()
+                    thumbnailUrl = schema.image?.firstOrNull()
                     author = schema.author?.name
                     description = schema.description
                     genre = schema.genre?.joinToString()
-                    status = SManga.UNKNOWN
+                    status = SManga.Status.UNKNOWN
                 }
             } catch (_: Exception) {}
         }
@@ -216,7 +216,7 @@ abstract class AsianNovel :
                 ?: document.selectFirst("meta[property=og:title]")?.attr("content")
                 ?: ""
 
-            thumbnail_url = document.selectFirst(".story__thumbnail img")?.absUrl("src")
+            thumbnailUrl = document.selectFirst(".story__thumbnail img")?.absUrl("src")
 
             author = document.selectFirst(".story__identity-meta .author")?.text()
 
@@ -226,11 +226,11 @@ abstract class AsianNovel :
 
             val statusText = document.selectFirst(".story__meta .story__status")?.text()?.lowercase() ?: ""
             status = when {
-                statusText.contains("ongoing") -> SManga.ONGOING
-                statusText.contains("completed") -> SManga.COMPLETED
-                statusText.contains("hiatus") -> SManga.ON_HIATUS
-                statusText.contains("canceled") -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                statusText.contains("ongoing") -> SManga.Status.ONGOING
+                statusText.contains("completed") -> SManga.Status.COMPLETED
+                statusText.contains("hiatus") -> SManga.Status.ON_HIATUS
+                statusText.contains("canceled") -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -245,7 +245,7 @@ abstract class AsianNovel :
                 name = element.text()
 
                 val dateText = element.parent()?.selectFirst("time")?.text() ?: ""
-                date_upload = parseDateString(dateText)
+                dateUpload = parseDateString(dateText)
             }
         }
 
@@ -476,14 +476,14 @@ abstract class AsianNovel :
             SManga.create().apply {
                 url = mangaPath.slug(java.net.URL(titleElement.absUrl("href")).path)
                 title = titleElement.text()
-                thumbnail_url = card.selectFirst(".card__image img")?.absUrl("src")
+                thumbnailUrl = card.selectFirst(".card__image img")?.absUrl("src")
                 author = card.selectFirst(".author")?.text()
 
                 val statusText = card.selectFirst(".card__footer-status")?.text()?.lowercase() ?: ""
                 status = when {
-                    statusText.contains("ongoing") -> SManga.ONGOING
-                    statusText.contains("completed") -> SManga.COMPLETED
-                    else -> SManga.UNKNOWN
+                    statusText.contains("ongoing") -> SManga.Status.ONGOING
+                    statusText.contains("completed") -> SManga.Status.COMPLETED
+                    else -> SManga.Status.UNKNOWN
                 }
 
                 genre = card.select(".card__tag-list .tag-pill").map { it.text() }.joinToString()

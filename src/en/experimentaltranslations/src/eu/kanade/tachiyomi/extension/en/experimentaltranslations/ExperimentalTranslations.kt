@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.novelextension.en.experimentaltranslations
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
 import kotlinx.coroutines.async
@@ -35,9 +35,9 @@ abstract class ExperimentalTranslations :
 
     private val apiUrl by lazy { "https://public-api.wordpress.com/wp/v2/sites/${baseUrl.toHttpUrl().host}" }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     // The site has no search, and only lists a handful of series.
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = coroutineScope {
@@ -71,7 +71,7 @@ abstract class ExperimentalTranslations :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -84,11 +84,11 @@ abstract class ExperimentalTranslations :
         val details = SManga.create().apply {
             url = manga.url
             this.title = title
-            thumbnail_url = body.selectFirst("img[src]")?.absUrl("src")
+            thumbnailUrl = body.selectFirst("img[src]")?.absUrl("src")
         }
         val toc = parseToc(body)
         if (toc.isNotEmpty()) parseSynopsis(body, details)
-        details.status = if (manga.url in finished.await()) SManga.COMPLETED else SManga.UNKNOWN
+        details.status = if (manga.url in finished.await()) SManga.Status.COMPLETED else SManga.Status.UNKNOWN
 
         // A oneshot is a single post with no table of contents.
         val chapterList = toc.ifEmpty {
@@ -97,7 +97,7 @@ abstract class ExperimentalTranslations :
                     SChapter.create().apply {
                         url = manga.url
                         name = title
-                        date_upload = Instant.tryParse(entry.date?.let { "${it}Z" })
+                        dateUpload = Instant.tryParse(entry.date?.let { "${it}Z" })
                     },
                 )
             } else {
@@ -136,7 +136,7 @@ abstract class ExperimentalTranslations :
         SChapter.create().apply {
             url = path
             name = link.text()
-            date_upload = LocalDate.of(post.groupValues[1].toInt(), post.groupValues[2].toInt(), post.groupValues[3].toInt())
+            dateUpload = LocalDate.of(post.groupValues[1].toInt(), post.groupValues[2].toInt(), post.groupValues[3].toInt())
                 .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         }
     }.distinctBy { it.url }

@@ -6,16 +6,16 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -41,9 +41,9 @@ abstract class NovelsHaven :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSeriesList(page, "all-time-rank")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSeriesList(page, "all-time-rank")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getSeriesList(page, "last-updated")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getSeriesList(page, "last-updated")
 
     private suspend fun getSeriesList(page: Int, sort: String): MangasPage {
         val url = "$baseUrl/series".toHttpUrl().newBuilder()
@@ -68,7 +68,7 @@ abstract class NovelsHaven :
             SManga.create().apply {
                 url = item.selectFirst("a[href^=/series/]")!!.attr("href").removePrefix("/series/")
                 title = item.selectFirst("a.text-lg[href^=/series/]")!!.text()
-                thumbnail_url = item.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = item.selectFirst("img")?.absUrl("src")
             }
         }
         val hasNextPage = selectFirst("a[aria-label=\"Go to next page\"][aria-disabled=false]") != null
@@ -87,7 +87,7 @@ abstract class NovelsHaven :
         return flight.series().toSManga().apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,

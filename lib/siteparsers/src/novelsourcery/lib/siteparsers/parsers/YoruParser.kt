@@ -1,11 +1,12 @@
 package novelsourcery.lib.siteparsers.parsers
 
-import eu.kanade.tachiyomi.network.GET
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import novelsourcery.lib.siteparsers.SiteParser
 import novelsourcery.lib.siteparsers.domainKey
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.jsoup.nodes.Document
 
 class YoruParser : SiteParser {
@@ -14,7 +15,7 @@ class YoruParser : SiteParser {
     override fun parse(doc: Document, url: HttpUrl, client: OkHttpClient, headers: Headers): String {
         val chapterId = url.pathSegments.last()
         val apiUrl = "https://pxp-main-531j.onrender.com/api/v1/book_chapters/$chapterId/content"
-        val jsonUrl = client.newCall(GET(apiUrl, headers)).execute().body.string().trim().removeSurrounding("\"")
-        return client.newCall(GET(jsonUrl, headers)).execute().body.string()
+        val jsonUrl = client.newCall(Request.Builder().url(apiUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().body.string().trim().removeSurrounding("\"")
+        return client.newCall(Request.Builder().url(jsonUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().body.string()
     }
 }

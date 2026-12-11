@@ -6,18 +6,18 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
@@ -66,7 +66,7 @@ abstract class ScribbleHub :
     // Popular novels
     protected open fun buildPopularMangaUrl(page: Int): String = "$baseUrl/series-finder/?sf=1&sort=ratings&order=desc&pg=$page"
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val doc = client.get(buildPopularMangaUrl(page), headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelsFromSearch(doc)
     }
@@ -74,7 +74,7 @@ abstract class ScribbleHub :
     // Latest updates
     protected open fun buildLatestUpdatesUrl(page: Int): String = "$baseUrl/latest-series/?pg=$page"
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val doc = client.get(buildLatestUpdatesUrl(page), headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelsFromSearch(doc)
     }
@@ -97,7 +97,7 @@ abstract class ScribbleHub :
 
             SManga.create().apply {
                 title = titleElement.text()
-                thumbnail_url = element.select(".search_img img").attr("src")
+                thumbnailUrl = element.select(".search_img img").attr("src")
                 url = mangaPath.slug(novelUrl.removePrefix(baseUrl))
             }
         }
@@ -134,7 +134,7 @@ abstract class ScribbleHub :
     // Manga details + Chapters
     protected open fun buildMangaDetailsUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -155,7 +155,7 @@ abstract class ScribbleHub :
 
         // Get high-res cover - try data-src first for lazy loading
         val coverElement = doc.select(".fic_image img").first()
-        thumbnail_url = coverElement?.let { img ->
+        thumbnailUrl = coverElement?.let { img ->
             img.attr("data-src").ifEmpty { img.attr("src") }
         } ?: ""
 
@@ -169,10 +169,10 @@ abstract class ScribbleHub :
         // Extract status from stats
         val statsText = doc.select(".rnd_stats").text().lowercase()
         status = when {
-            statsText.contains("ongoing") -> SManga.ONGOING
-            statsText.contains("completed") -> SManga.COMPLETED
-            statsText.contains("hiatus") -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            statsText.contains("ongoing") -> SManga.Status.ONGOING
+            statsText.contains("completed") -> SManga.Status.COMPLETED
+            statsText.contains("hiatus") -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
 
         description = doc.select(".wi_fic_desc").text()
@@ -205,7 +205,7 @@ abstract class ScribbleHub :
             SChapter.create().apply {
                 name = chapterName.trim()
                 url = chapterUrl.removePrefix(baseUrl)
-                date_upload = parseRelativeDate(dateText)
+                dateUpload = parseRelativeDate(dateText)
             }
         }
     }

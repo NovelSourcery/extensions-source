@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.novelextension.en.storyseedling
 
 import eu.kanade.tachiyomi.multisrc.nzoseries.NzoSeries
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.SlugPath
 
 @Source

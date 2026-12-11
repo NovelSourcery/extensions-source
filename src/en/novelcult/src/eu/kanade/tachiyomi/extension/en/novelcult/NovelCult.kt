@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.en.novelcult
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.stripChapterNumberPrefix
 import keiyoushi.utils.tryParseDate
@@ -35,9 +35,9 @@ abstract class NovelCult :
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = explore(page, "", "sort" to "views", "", "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = explore(page, "", "sort" to "views", "", "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = explore(page, "", "ordering" to "-updated_at", "", "")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = explore(page, "", "ordering" to "-updated_at", "", "")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = explore(
         page,
@@ -62,7 +62,7 @@ abstract class NovelCult :
             SManga.create().apply {
                 this.url = novel.slug
                 title = novel.title
-                thumbnail_url = novel.cover_url
+                thumbnailUrl = novel.cover_url
             }
         }
         val hasNext = if (total != null) page * PAGE_SIZE < total else mangas.size >= PAGE_SIZE
@@ -77,7 +77,7 @@ abstract class NovelCult :
         return fetchDetails(slug).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -96,13 +96,13 @@ abstract class NovelCult :
             title = novel.title
             author = novel.author
             description = novel.description
-            thumbnail_url = novel.cover
+            thumbnailUrl = novel.cover
             genre = (novel.categories + novel.tags).distinct().joinToString()
             status = when (novel.status?.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                "hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -116,8 +116,8 @@ abstract class NovelCult :
                 SChapter.create().apply {
                     url = "$slug/chapters/${item.id}"
                     name = item.title?.stripChapterNumberPrefix()?.ifBlank { null } ?: "Chapter ${item.orderIndex}"
-                    chapter_number = item.orderIndex.toFloat()
-                    date_upload = DateTimeFormatter.ISO_OFFSET_DATE_TIME.tryParseDate(item.publishedAt)
+                    chapterNumber = item.orderIndex.toFloat()
+                    dateUpload = DateTimeFormatter.ISO_OFFSET_DATE_TIME.tryParseDate(item.publishedAt)
                 }
             }
     }

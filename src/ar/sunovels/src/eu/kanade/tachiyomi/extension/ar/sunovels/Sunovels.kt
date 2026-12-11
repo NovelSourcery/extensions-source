@@ -2,21 +2,21 @@ package eu.kanade.tachiyomi.novelextension.ar.sunovels
 
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -39,7 +39,7 @@ abstract class Sunovels :
      * pre-existing full-path entry and is resolved unchanged. */
     private val mangaPath = SlugPath("/novel/")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parsePopularOrLatestResponse(client.get("$baseUrl/library?page=$page", headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parsePopularOrLatestResponse(client.get("$baseUrl/library?page=$page", headers, Fetch.DOCUMENT))
 
     private fun parsePopularOrLatestResponse(response: Response): MangasPage {
         val body = response.body?.string() ?: return MangasPage(emptyList(), false)
@@ -62,7 +62,7 @@ abstract class Sunovels :
                 SManga.create().apply {
                     url = mangaPath.slug("/novel/$slug")
                     this.title = title
-                    thumbnail_url = src
+                    thumbnailUrl = src
                 },
             )
         }
@@ -79,7 +79,7 @@ abstract class Sunovels :
                     SManga.create().apply {
                         url = mangaPath.slug(link.attr("href"))
                         this.title = title
-                        thumbnail_url = realImg
+                        thumbnailUrl = realImg
                     },
                 )
             }
@@ -89,7 +89,7 @@ abstract class Sunovels :
         return MangasPage(novels.distinctBy { it.url }, hasNextPage)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parsePopularOrLatestResponse(client.get("$baseUrl/library?page=$page&sort=latest", headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parsePopularOrLatestResponse(client.get("$baseUrl/library?page=$page&sort=latest", headers, Fetch.DOCUMENT))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val q = java.net.URLEncoder.encode(query, "UTF-8")
@@ -114,7 +114,7 @@ abstract class Sunovels :
                 SManga.create().apply {
                     url = mangaPath.slug("/novel/$slug")
                     this.title = title
-                    thumbnail_url = src
+                    thumbnailUrl = src
                 },
             )
         }
@@ -131,7 +131,7 @@ abstract class Sunovels :
                     SManga.create().apply {
                         url = mangaPath.slug(link.attr("href"))
                         this.title = title
-                        thumbnail_url = realImg
+                        thumbnailUrl = realImg
                     },
                 )
             }
@@ -145,10 +145,10 @@ abstract class Sunovels :
         return MangasPage(novels, hasNextPage)
     }
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url), headers)
-    private fun buildChapterListRequest(manga: SManga): Request = GET(mangaPath.absolute(baseUrl, manga.url) + "?activeTab=chapters", headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
+    private fun buildChapterListRequest(manga: SManga): Request = Request.Builder().url(mangaPath.absolute(baseUrl, manga.url) + "?activeTab=chapters").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -197,12 +197,12 @@ abstract class Sunovels :
                     .substringBefore(" | Sunovels")
                     .trim()
             status = when {
-                doc.selectFirst(".top.Ongoing, .Ongoing") != null -> SManga.ONGOING
-                doc.selectFirst(".top.Completed, .Completed") != null -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                doc.selectFirst(".top.Ongoing, .Ongoing") != null -> SManga.Status.ONGOING
+                doc.selectFirst(".top.Completed, .Completed") != null -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
             val imgMatch = Regex("\"image\":\"([^\"]*)\"").find(body)
-            thumbnail_url = imgMatch?.groupValues?.get(1)?.let {
+            thumbnailUrl = imgMatch?.groupValues?.get(1)?.let {
                 if (it.startsWith("/")) "$baseUrl$it" else it
             } ?: doc.selectFirst("figure.cover img, .img-container img")?.attr("src")?.let {
                 if (it.startsWith("/")) "$baseUrl$it" else it
@@ -229,7 +229,7 @@ abstract class Sunovels :
 
         // Extract total pages
         val totalPages = extractTotalPages(body)
-        if (totalPages <= 1) return chapters.sortedByDescending { it.chapter_number }
+        if (totalPages <= 1) return chapters.sortedByDescending { it.chapterNumber }
 
         // Fetch remaining pages in parallel with retry
         val pagesToFetch = (1 until totalPages).toMutableList()
@@ -244,7 +244,7 @@ abstract class Sunovels :
                     Thread {
                         try {
                             val pageUrl = "$novelUrl?activeTab=chapters&page=$page"
-                            val pageResponse = client.newCall(GET(pageUrl, headers)).execute()
+                            val pageResponse = client.newCall(Request.Builder().url(pageUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
                             val pageBody = pageResponse.body?.string() ?: return@Thread
                             synchronized(chapters) {
                                 val before = chapters.size
@@ -265,7 +265,7 @@ abstract class Sunovels :
             pagesToFetch.addAll(failedPages)
         }
 
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     private fun parseChaptersFromHtml(body: String, slug: String, chapters: MutableList<SChapter>, docUrl: String) {
@@ -278,7 +278,7 @@ abstract class Sunovels :
             if (href.isEmpty()) return@forEach
             val chapterNum = Regex("/novel/$slug/(\\d+)").find(href)
                 ?.groupValues?.get(1)?.toFloatOrNull() ?: return@forEach
-            if (chapters.any { it.chapter_number == chapterNum }) return@forEach
+            if (chapters.any { it.chapterNumber == chapterNum }) return@forEach
             val locked = link.selectFirst("svg[data-icon=lock]") != null
             if (locked && !showLocked) return@forEach
             val title = link.selectFirst("span, strong")?.text()
@@ -287,7 +287,7 @@ abstract class Sunovels :
                 SChapter.create().apply {
                     url = "/novel/$slug/${chapterNum.toInt()}"
                     name = (if (locked) "🔒 " else "") + title.ifEmpty { "الفصل ${chapterNum.toInt()}" }
-                    chapter_number = chapterNum
+                    chapterNumber = chapterNum
                 },
             )
         }
@@ -308,7 +308,7 @@ abstract class Sunovels :
 
         for (match in chapterBlockPattern.findAll(rscBody)) {
             val num = match.groupValues[1].toFloatOrNull() ?: continue
-            if (chapters.any { it.chapter_number == num }) continue
+            if (chapters.any { it.chapterNumber == num }) continue
             val locked = match.groupValues[3] == "lock"
             if (locked && !showLocked) continue
             val title = match.groupValues[2]
@@ -316,7 +316,7 @@ abstract class Sunovels :
                 SChapter.create().apply {
                     url = "/novel/$slug/${num.toInt()}"
                     name = (if (locked) "🔒 " else "") + title.ifEmpty { "الفصل ${num.toInt()}" }
-                    chapter_number = num
+                    chapterNumber = num
                 },
             )
         }

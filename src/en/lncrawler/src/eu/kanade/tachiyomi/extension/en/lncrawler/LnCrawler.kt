@@ -8,16 +8,16 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.SerialName
@@ -73,7 +73,7 @@ abstract class LnCrawler :
 
     private fun buildPopularMangaUrl(page: Int): String = "$apiUrl/novels/search/?page=$page&page_size=24&sort_by=popularity&sort_order=desc&language=en"
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parsePopularMangaResponse(client.get(buildPopularMangaUrl(page), headers, Fetch.XHR))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parsePopularMangaResponse(client.get(buildPopularMangaUrl(page), headers, Fetch.XHR))
 
     private fun parsePopularMangaResponse(response: Response): MangasPage {
         val searchResponse = json.decodeFromString<SearchResponse>(response.body.string())
@@ -90,7 +90,7 @@ abstract class LnCrawler :
 
     private fun buildLatestUpdatesUrl(page: Int): String = "$apiUrl/novels/search/?page=$page&page_size=24&sort_by=last_updated&sort_order=desc&language=en"
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parsePopularMangaResponse(client.get(buildLatestUpdatesUrl(page), headers, Fetch.XHR))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parsePopularMangaResponse(client.get(buildLatestUpdatesUrl(page), headers, Fetch.XHR))
 
     // ======================== Search ========================
 
@@ -171,7 +171,7 @@ abstract class LnCrawler :
         return "$apiUrl/novels/$slug/"
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -207,7 +207,7 @@ abstract class LnCrawler :
             updatedManga = SManga.create().apply {
                 url = mangaPath.slug(relocated)
                 title = manga.title
-                thumbnail_url = manga.thumbnail_url
+                thumbnailUrl = manga.thumbnailUrl
                 author = manga.author
                 artist = manga.artist
                 description = manga.description
@@ -251,7 +251,7 @@ abstract class LnCrawler :
         return SManga.create().apply {
             url = mangaPath.slug("/novels/${novel.slug}/${source?.sourceSlug ?: ""}")
             title = novel.displayTitle ?: source?.title ?: throw Exception("Novel title not found")
-            thumbnail_url = resolveCover(source?.coverUrl ?: novel.preferedSource?.coverUrl)
+            thumbnailUrl = resolveCover(source?.coverUrl ?: novel.preferedSource?.coverUrl)
             author = source?.authors?.joinToString() ?: novel.preferedSource?.authors?.joinToString()
 
             description = buildString {
@@ -272,7 +272,7 @@ abstract class LnCrawler :
 
             genre = source?.tags?.joinToString() ?: novel.preferedSource?.tags?.joinToString() ?: ""
 
-            status = SManga.UNKNOWN
+            status = SManga.Status.UNKNOWN
         }
     }
 
@@ -329,7 +329,7 @@ abstract class LnCrawler :
                         }
                         append(chapter.title)
                     }
-                    chapter_number = chapter.chapterId.toFloat()
+                    chapterNumber = chapter.chapterId.toFloat()
                 }
             }.reversed()
         } else {
@@ -514,7 +514,7 @@ abstract class LnCrawler :
     private fun novelToSManga(novel: NovelSearchResult): SManga = SManga.create().apply {
         url = mangaPath.slug(toWebPath("/novels/${novel.preferedSource?.novelSlug ?: novel.slug}/${novel.preferedSource?.sourceSlug ?: ""}"))
         title = novel.displayTitle ?: novel.slug
-        thumbnail_url = resolveCover(novel.preferedSource?.coverMinUrl ?: novel.preferedSource?.coverUrl)
+        thumbnailUrl = resolveCover(novel.preferedSource?.coverMinUrl ?: novel.preferedSource?.coverUrl)
         author = novel.preferedSource?.authors?.firstOrNull()
         description = novel.preferedSource?.synopsis?.let { Jsoup.parse(it).text() }
         genre = novel.preferedSource?.tags?.take(5)?.joinToString() ?: ""

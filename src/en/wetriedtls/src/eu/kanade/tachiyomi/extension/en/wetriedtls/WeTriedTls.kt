@@ -3,15 +3,15 @@ package eu.kanade.tachiyomi.novelextension.en.wetriedtls
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
@@ -54,9 +54,9 @@ abstract class WeTriedTls :
         return MangasPage(entries, result.meta.nextPageUrl != null)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaListResponse(client.get(queryUrl(page, "", "total_views", "All"), headers, Fetch.XHR))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaListResponse(client.get(queryUrl(page, "", "total_views", "All"), headers, Fetch.XHR))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaListResponse(client.get(queryUrl(page, "", "latest", "All"), headers, Fetch.XHR))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaListResponse(client.get(queryUrl(page, "", "latest", "All"), headers, Fetch.XHR))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val status = filters.filterIsInstance<StatusFilter>().firstOrNull()?.toUriPart() ?: "All"
@@ -73,7 +73,7 @@ abstract class WeTriedTls :
     private fun SeriesDto.toSManga() = SManga.create().apply {
         title = this@toSManga.title
         url = seriesSlug
-        thumbnail_url = thumbnail
+        thumbnailUrl = thumbnail
         status = parseStatus(this@toSManga.status)
     }
 
@@ -86,7 +86,7 @@ abstract class WeTriedTls :
         return fetchNovelDetails(SManga.create().apply { this.url = slug })
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -107,7 +107,7 @@ abstract class WeTriedTls :
         return SManga.create().apply {
             title = dto.title
             url = dto.seriesSlug
-            thumbnail_url = dto.thumbnail
+            thumbnailUrl = dto.thumbnail
             author = dto.author
             status = parseStatus(dto.status)
             genre = dto.tags.joinToString { it.name }
@@ -144,15 +144,15 @@ abstract class WeTriedTls :
                     SChapter.create().apply {
                         name = dto.chapterTitle?.takeIf { it.isNotBlank() } ?: dto.chapterName
                         url = "$seriesSlug/${dto.chapterSlug}"
-                        chapter_number = dto.index.toFloatOrNull() ?: -1f
-                        date_upload = dto.createdAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
+                        chapterNumber = dto.index.toFloatOrNull() ?: -1f
+                        dateUpload = dto.createdAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
                     },
                 )
             }
             if (result.meta.nextPageUrl == null) break
             page++
         }
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/series/${chapter.url}"
@@ -168,11 +168,11 @@ abstract class WeTriedTls :
     }
 
     private fun parseStatus(status: String?) = when (status?.lowercase()) {
-        "ongoing" -> SManga.ONGOING
-        "completed" -> SManga.COMPLETED
-        "hiatus" -> SManga.ON_HIATUS
-        "dropped", "cancelled" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+        "ongoing" -> SManga.Status.ONGOING
+        "completed" -> SManga.Status.COMPLETED
+        "hiatus" -> SManga.Status.ON_HIATUS
+        "dropped", "cancelled" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(

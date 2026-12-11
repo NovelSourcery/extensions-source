@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.pawread
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.Request
@@ -43,18 +43,18 @@ abstract class PawRead :
     // ======================== Popular ========================
 
     // /list/?sort=...&page=N ignores page. The sort has to be a path segment.
-    protected open fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/list/click/?page=$page", headers)
+    protected open fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/list/click/?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         val response = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT)
         return parseListPage(response.asJsoup(), page)
     }
     // ======================== Latest ========================
 
-    protected open fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/list/update/?page=$page", headers)
+    protected open fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/list/update/?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         val response = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT)
         return parseListPage(response.asJsoup(), page)
@@ -69,7 +69,7 @@ abstract class PawRead :
 
     protected open fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         if (query.isNotBlank()) {
-            return GET("$baseUrl/search/?keywords=$query&page=$page", headers)
+            return Request.Builder().url("$baseUrl/search/?keywords=$query&page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         var url = "$baseUrl/list/"
@@ -109,7 +109,7 @@ abstract class PawRead :
 
         url += "${order}$sort/?page=$page"
 
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -136,7 +136,7 @@ abstract class PawRead :
                 SManga.create().apply {
                     this.title = title
                     this.url = mangaPathTemplate.slug("/$path")
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                 }
             } catch (e: Exception) {
                 null
@@ -148,10 +148,10 @@ abstract class PawRead :
     protected open fun buildMangaDetailsRequest(manga: SManga): Request {
         val resolved = mangaPathTemplate.resolve(manga.url).let { if (it.endsWith("/")) it else "$it/" }
         val url = if (resolved.startsWith("http://") || resolved.startsWith("https://")) resolved else baseUrl + resolved
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -172,7 +172,7 @@ abstract class PawRead :
         // Cover and name from #Cover div
         val coverDiv = doc.selectFirst("#Cover")
         val img = coverDiv?.selectFirst("img")
-        thumbnail_url = img?.attr("src")
+        thumbnailUrl = img?.attr("src")
 
         // Title: try img title, then h1, then <title> tag minus " - PawRead"
         title = img?.attr("title")?.trim()?.ifBlank { null }
@@ -197,16 +197,16 @@ abstract class PawRead :
         description = doc.selectFirst("#full-des")?.text()
     }
 
-    private fun parseStatus(text: String): Int = when {
+    private fun parseStatus(text: String): SManga.Status = when {
         text.contains("Ongoing", ignoreCase = true) ||
-            text.contains("lianzai", ignoreCase = true) -> SManga.ONGOING
+            text.contains("lianzai", ignoreCase = true) -> SManga.Status.ONGOING
 
         text.contains("Completed", ignoreCase = true) ||
-            text.contains("wanjie", ignoreCase = true) -> SManga.COMPLETED
+            text.contains("wanjie", ignoreCase = true) -> SManga.Status.COMPLETED
 
-        text.contains("Hiatus", ignoreCase = true) -> SManga.ON_HIATUS
+        text.contains("Hiatus", ignoreCase = true) -> SManga.Status.ON_HIATUS
 
-        else -> SManga.UNKNOWN
+        else -> SManga.Status.UNKNOWN
     }
     // ======================== Chapters ========================
 
@@ -227,7 +227,7 @@ abstract class PawRead :
 
                 // Date from second span (format: YYYY.MM.DD)
                 val dateStr = spans.getOrNull(1)?.text() ?: ""
-                val dateUpload = if (dateStr.contains(".")) {
+                val uploadDate = if (dateStr.contains(".")) {
                     runCatching {
                         LocalDate.parse(dateStr, DATE_FORMAT).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     }.getOrDefault(0L)
@@ -240,7 +240,7 @@ abstract class PawRead :
                 SChapter.create().apply {
                     url = chapterPath
                     name = chapterName
-                    date_upload = dateUpload
+                    dateUpload = uploadDate
                 }
             } catch (e: Exception) {
                 null

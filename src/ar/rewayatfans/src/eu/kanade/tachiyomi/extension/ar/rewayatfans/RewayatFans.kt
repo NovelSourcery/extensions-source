@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.ar.rewayatfans
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
@@ -107,7 +107,7 @@ abstract class RewayatFans :
             SManga.create().apply {
                 url = mangaPathTemplate.slug(relativeUrl)
                 this.title = title
-                thumbnail_url = figure.thumbnailUrl()
+                thumbnailUrl = figure.thumbnailUrl()
             }
         }.distinctBy { it.url }
     }
@@ -124,10 +124,10 @@ abstract class RewayatFans :
         } else {
             "$baseUrl/%d9%82%d8%a7%d8%a6%d9%85%d8%a9-%d8%a7%d9%84%d8%b1%d9%88%d8%a7%d9%8a%d8%a7%d8%aa/page/$page/"
         }
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val response = client.get(request.url, request.headers, Fetch.DOCUMENT)
         val document = response.asJsoup()
@@ -142,10 +142,10 @@ abstract class RewayatFans :
         } else {
             "$baseUrl/page/$page/"
         }
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         val response = client.get(request.url, request.headers, Fetch.DOCUMENT)
         val document = response.asJsoup()
@@ -154,7 +154,7 @@ abstract class RewayatFans :
         return MangasPage(novels, hasNextPage)
     }
 
-    private fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request = GET("$baseUrl/?s=$query", headers)
+    private fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request = Request.Builder().url("$baseUrl/?s=$query").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val request = buildSearchMangaRequest(page, query, filters)
@@ -172,7 +172,7 @@ abstract class RewayatFans :
                 SManga.create().apply {
                     url = mangaPathTemplate.slug(relativeUrl)
                     this.title = title
-                    thumbnail_url = imgElement?.attr("data-orig-file")
+                    thumbnailUrl = imgElement?.attr("data-orig-file")
                         ?: imgElement?.attr("data-large-file")
                         ?: imgElement?.attr("src")
                         ?: ""
@@ -185,7 +185,7 @@ abstract class RewayatFans :
         return MangasPage(novels, hasNextPage)
     }
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
 
@@ -197,7 +197,7 @@ abstract class RewayatFans :
         return parseMangaDetails(response.asJsoup()).apply { this.url = manga.url }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -223,13 +223,13 @@ abstract class RewayatFans :
                 ?.substringBefore(" – روايات فانز")
                 ?.trim()
             ?: ""
-        thumbnail_url = document.select("meta[property=og:image]").attr("content")
+        thumbnailUrl = document.select("meta[property=og:image]").attr("content")
         description = document.select("meta[property=og:description]").attr("content").trim()
         if (description.isNullOrBlank()) {
             description = document.select(".entry-content p").firstOrNull()?.text()
         }
-        status = SManga.UNKNOWN
-        update_strategy = UpdateStrategy.ALWAYS_UPDATE
+        status = SManga.Status.UNKNOWN
+        updateStrategy = UpdateStrategy.ALWAYS_UPDATE
     }
 
     private fun parseChapterList(document: Document): List<SChapter> {
@@ -247,7 +247,7 @@ abstract class RewayatFans :
                         SChapter.create().apply {
                             url = relativeUrl
                             name = "الفصل $text"
-                            chapter_number = text.replace(Regex("[^0-9.]"), "").toFloatOrNull() ?: 0f
+                            chapterNumber = text.replace(Regex("[^0-9.]"), "").toFloatOrNull() ?: 0f
                         },
                     )
                 }

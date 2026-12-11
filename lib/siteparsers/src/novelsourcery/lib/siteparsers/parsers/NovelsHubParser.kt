@@ -1,6 +1,6 @@
 package novelsourcery.lib.siteparsers.parsers
 
-import eu.kanade.tachiyomi.network.GET
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -10,6 +10,7 @@ import novelsourcery.lib.siteparsers.domainKey
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -22,7 +23,7 @@ class NovelsHubParser : SiteParser {
         val chapterSlug = segments.last()
         val apiUrl = "https://api.novelshub.org/api/chapter?mangaslug=$novelSlug&chapterslug=$chapterSlug"
 
-        val response = client.newCall(GET(apiUrl, headers)).execute()
+        val response = client.newCall(Request.Builder().url(apiUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val chapter = Json.parseToJsonElement(response.body.string())
             .jsonObject["chapter"]!!.jsonObject
 

@@ -2,21 +2,21 @@ package eu.kanade.tachiyomi.novelextension.en.flamecomics
 
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -57,7 +57,7 @@ abstract class FlameComics :
 
     private fun fetchBuildId(): String {
         // Stays synchronous: called from buildIdOutdatedInterceptor, a synchronous OkHttp Interceptor.
-        val response = client.newCall(GET(baseUrl, headers)).execute()
+        val response = client.newCall(Request.Builder().url(baseUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val nextData = response.asJsoup().selectFirst("#__NEXT_DATA__")?.data()
             ?: throw Exception("Could not find __NEXT_DATA__")
         return json.parseToJsonElement(nextData).jsonObject["buildId"]
@@ -110,29 +110,29 @@ abstract class FlameComics :
         return SManga.create().apply {
             title = this@toSManga.title
             url = mangaPathTemplate.slug("/novel/$id")
-            thumbnail_url = cover?.let { thumbnailUrl(id, it, last_edit) }
+            thumbnailUrl = cover?.let { thumbnailUrl(id, it, last_edit) }
         }
     }
 
     // The API has no server-side novel filter, so all listings filter/sort browse.json client-side;
     // search carries the query in the URL fragment so the parser can recover it.
 
-    private fun browseRequest(): Request = GET(dataApiUrl("/browse.json"), headers)
+    private fun browseRequest(): Request = Request.Builder().url(dataApiUrl("/browse.json")).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    private fun searchBrowseRequest(query: String): Request = GET(dataApiUrl("/browse.json").toHttpUrl().newBuilder().fragment(query).build(), headers)
+    private fun searchBrowseRequest(query: String): Request = Request.Builder().url(dataApiUrl("/browse.json").toHttpUrl().newBuilder().fragment(query).build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     private fun novelsFrom(response: Response): List<NovelListItem> {
         val data = json.decodeFromString<BrowsePageData>(response.body.string())
         return data.pageProps.series.filter { it.type in novelTypes && it.novel_id != null }
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = browseRequest()
         val novels = novelsFrom(client.get(request.url, request.headers, Fetch.DOCUMENT)).sortedByDescending { it.likes ?: 0 }
         return MangasPage(novels.map { it.toSManga() }, false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = browseRequest()
         val novels = novelsFrom(client.get(request.url, request.headers, Fetch.DOCUMENT)).sortedByDescending { it.last_edit ?: 0L }
         return MangasPage(novels.map { it.toSManga() }, false)
@@ -171,7 +171,7 @@ abstract class FlameComics :
         return NovelPageData(details, lockedTokens)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -188,7 +188,7 @@ abstract class FlameComics :
 
     private fun parseMangaDetails(data: NovelDetails): SManga = SManga.create().apply {
         title = data.title
-        thumbnail_url = data.cover?.let { thumbnailUrl(data.novel_id, it, data.last_edit) }
+        thumbnailUrl = data.cover?.let { thumbnailUrl(data.novel_id, it, data.last_edit) }
 
         val synopsis = data.description?.let { Jsoup.parseBodyFragment(it).wholeText() }.orEmpty()
         val altNames = data.altTitles.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
@@ -205,11 +205,11 @@ abstract class FlameComics :
         author = data.author?.joinToString()
         artist = data.artist?.joinToString()
         status = when (data.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped", "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped", "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -221,15 +221,15 @@ abstract class FlameComics :
             if (locked && !showLocked) return@mapNotNull null
             SChapter.create().apply {
                 url = "/novel/$novelId/${ch.token}"
-                chapter_number = ch.chapter.toFloatOrNull() ?: -1f
-                date_upload = ch.release_date * 1000
+                chapterNumber = ch.chapter.toFloatOrNull() ?: -1f
+                dateUpload = ch.release_date * 1000
                 name = buildString {
                     if (locked) append("🔒 ")
                     append("Chapter ${ch.chapter.removeSuffix(".00").removeSuffix(".0")}")
                     if (!ch.title.isNullOrBlank()) append(" - ${ch.title}")
                 }
             }
-        }.sortedByDescending { it.chapter_number }
+        }.sortedByDescending { it.chapterNumber }
     }
 
     override fun getChapterUrl(chapter: SChapter): String = "$baseUrl${chapter.url}"

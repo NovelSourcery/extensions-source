@@ -2,20 +2,20 @@ package eu.kanade.tachiyomi.novelextension.all.calibre
 
 import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.getPreferences
 import kotlinx.coroutines.delay
@@ -71,7 +71,7 @@ abstract class Calibre :
 
     private fun buildPopularMangaRequest(page: Int): Request = browseRequest(page, "title", "asc")
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val response = client.get(request.url, request.headers, Fetch.XHR)
         val result = json.decodeFromString<SearchResponse>(response.body.string())
@@ -81,7 +81,7 @@ abstract class Calibre :
 
     private fun buildLatestUpdatesRequest(page: Int): Request = browseRequest(page, "timestamp", "desc")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val request = buildLatestUpdatesRequest(page)
         val response = client.get(request.url, request.headers, Fetch.XHR)
         val result = json.decodeFromString<SearchResponse>(response.body.string())
@@ -91,10 +91,7 @@ abstract class Calibre :
 
     private fun browseRequest(page: Int, sort: String, order: String): Request {
         val offset = (page - 1) * LIMIT
-        return GET(
-            "$baseUrl/ajax/search?num=$LIMIT&offset=$offset&sort=$sort&sort_order=$order",
-            headers,
-        )
+        return Request.Builder().url("$baseUrl/ajax/search?num=$LIMIT&offset=$offset&sort=$sort&sort_order=$order").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -155,12 +152,12 @@ abstract class Calibre :
             SManga.create().apply {
                 title = book.title
                 url = mangaPathTemplate.slug("/ajax/book/$id")
-                thumbnail_url = "$baseUrl/get/cover/$id"
+                thumbnailUrl = "$baseUrl/get/cover/$id"
             }
         }
     }
 
-    private fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url), headers)
+    private fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url)).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
 
@@ -177,14 +174,14 @@ abstract class Calibre :
 
     private fun bookMetadataToManga(id: String, book: BookMetadata): SManga = SManga.create().apply {
         title = book.title
-        thumbnail_url = "$baseUrl/get/cover/$id"
+        thumbnailUrl = "$baseUrl/get/cover/$id"
         author = book.authors.joinToString()
         genre = book.tags.joinToString()
         description = book.comments?.let { stripHtml(it) }
-        status = SManga.UNKNOWN
+        status = SManga.Status.UNKNOWN
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -221,7 +218,7 @@ abstract class Calibre :
             SChapter.create().apply {
                 name = title
                 url = base + dest
-                chapter_number = (i + 1).toFloat()
+                chapterNumber = (i + 1).toFloat()
             }
         }.reversed()
     }

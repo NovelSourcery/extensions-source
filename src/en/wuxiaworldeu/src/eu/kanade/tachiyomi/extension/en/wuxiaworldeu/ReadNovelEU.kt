@@ -4,15 +4,15 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
@@ -66,9 +66,9 @@ abstract class ReadNovelEU :
 
     // ======================== Browse / Search ========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, "popular")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(page, "popular")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = browse(page, "latest")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = browse(page, "latest")
 
     private suspend fun browse(page: Int, orderBy: String, params: Map<String, String> = emptyMap()): MangasPage {
         val url = "$baseUrl/browse".toHttpUrl().newBuilder()
@@ -115,7 +115,7 @@ abstract class ReadNovelEU :
     private fun NovelItem.toSManga(): SManga = SManga.create().apply {
         url = slug
         title = this@toSManga.title.trim()
-        thumbnail_url = coverUrl(coverKey, coverOriginal)
+        thumbnailUrl = coverUrl(coverKey, coverOriginal)
         author = authorName
         status = parseStatus(this@toSManga.status)
     }
@@ -126,12 +126,12 @@ abstract class ReadNovelEU :
         else -> null
     }
 
-    private fun parseStatus(status: String?): Int = when (status?.uppercase()) {
-        "ONGOING" -> SManga.ONGOING
-        "COMPLETED" -> SManga.COMPLETED
-        "HIATUS" -> SManga.ON_HIATUS
-        "DROPPED" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+    private fun parseStatus(status: String?): SManga.Status = when (status?.uppercase()) {
+        "ONGOING" -> SManga.Status.ONGOING
+        "COMPLETED" -> SManga.Status.COMPLETED
+        "HIATUS" -> SManga.Status.ON_HIATUS
+        "DROPPED" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 
     // ======================== Details + Chapters ========================
@@ -162,7 +162,7 @@ abstract class ReadNovelEU :
         return response.pageProps()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -178,7 +178,7 @@ abstract class ReadNovelEU :
     private fun NovelDetail.toDetails(): SManga = SManga.create().apply {
         url = slug
         title = this@toDetails.title.trim()
-        thumbnail_url = coverUrl(coverKey, coverOriginal)
+        thumbnailUrl = coverUrl(coverKey, coverOriginal)
         author = this@toDetails.author?.name
         description = this@toDetails.description?.trim()
         genre = (genres.map { it.name } + tags.map { it.name }).distinct().joinToString()
@@ -218,8 +218,8 @@ abstract class ReadNovelEU :
                 SChapter.create().apply {
                     url = "${novel.slug}-${item.number.content}"
                     name = item.title?.takeIf { it.isNotBlank() } ?: "Chapter ${item.number.content}"
-                    chapter_number = item.number.content.toFloatOrNull() ?: -1f
-                    date_upload = Instant.tryParse(item.createdAt)
+                    chapterNumber = item.number.content.toFloatOrNull() ?: -1f
+                    dateUpload = Instant.tryParse(item.createdAt)
                 }
             }
             .reversed()

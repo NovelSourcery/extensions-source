@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.novelextension.jp.kakuyomu
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.boolean
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.get
@@ -33,9 +33,9 @@ abstract class Kakuyomu :
 
     override val supportsLatest = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = search(page, "", "WEEKLY_RANKING")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = search(page, "", "WEEKLY_RANKING")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = search(page, "", "PUBLISHED_AT")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = search(page, "", "PUBLISHED_AT")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val order = filters.filterIsInstance<OrderFilter>().firstOrNull()?.toUriPart() ?: "WEEKLY_RANKING"
@@ -65,7 +65,7 @@ abstract class Kakuyomu :
         return MangasPage(works.map { it.toSManga(apollo) }, hasNextPage)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -95,8 +95,8 @@ abstract class Kakuyomu :
             SChapter.create().apply {
                 url = "$workId/$episodeId"
                 name = episode.title ?: "Episode $number"
-                chapter_number = number.toFloat()
-                date_upload = episode.publishedAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
+                chapterNumber = number.toFloat()
+                dateUpload = episode.publishedAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() } ?: 0L
             }
         }.reversed()
     }
@@ -164,15 +164,15 @@ abstract class Kakuyomu :
         fun toSManga(apollo: JsonObject): SManga = SManga.create().apply {
             url = id
             title = this@WorkDto.title
-            thumbnail_url = "https://cdn-static.kakuyomu.jp/works/$id/ogimage.png"
+            thumbnailUrl = "https://cdn-static.kakuyomu.jp/works/$id/ogimage.png"
             author = apollo.deref(this@WorkDto.author)?.parseAs<UserAccountDto>()?.activityName
             description = introduction
             genre = (listOfNotNull(genre) + tagLabels).joinToString()
             status = when (serialStatus) {
-                "RUNNING" -> SManga.ONGOING
-                "COMPLETED" -> SManga.COMPLETED
-                "PAUSED" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "RUNNING" -> SManga.Status.ONGOING
+                "COMPLETED" -> SManga.Status.COMPLETED
+                "PAUSED" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
         }
     }

@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.novelextension.en.translatino
 
 import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -16,7 +16,7 @@ import okhttp3.Request
 abstract class TranslatinOtaku : MadaraNovel() {
     override val useNewChapterEndpointDefault = true
 
-    override fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/page/$page/?s=&post_type=wp-manga&m_orderby=trending", headers)
+    override fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/page/$page/?s=&post_type=wp-manga&m_orderby=trending").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
     override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         val urlBuilder = "$baseUrl/page/$page/".toHttpUrl().newBuilder()
@@ -60,7 +60,7 @@ abstract class TranslatinOtaku : MadaraNovel() {
             }
         }
 
-        return GET(urlBuilder.build().toString(), headers)
+        return Request.Builder().url(urlBuilder.build().toString()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     // ======================== Filters ========================

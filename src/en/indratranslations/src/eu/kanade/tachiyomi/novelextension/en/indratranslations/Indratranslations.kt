@@ -6,17 +6,17 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
@@ -43,9 +43,9 @@ abstract class Indratranslations :
 
     private val mangaPath = SlugPath("/", "/")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseSeriesListing(client.get("${seriesUrl(page)}?orderby=views", headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseSeriesListing(client.get("${seriesUrl(page)}?orderby=views", headers, Fetch.DOCUMENT).asJsoup())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseSeriesListing(client.get("${seriesUrl(page)}?orderby=update", headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseSeriesListing(client.get("${seriesUrl(page)}?orderby=update", headers, Fetch.DOCUMENT).asJsoup())
 
     private fun seriesUrl(page: Int) = if (page > 1) "$baseUrl/series/page/$page/" else "$baseUrl/series/"
 
@@ -77,7 +77,7 @@ abstract class Indratranslations :
             SManga.create().apply {
                 this.title = title
                 url = mangaPath.slug(href.toHttpUrl().encodedPath)
-                thumbnail_url = card.selectFirst(".series-card-cover img")?.attr("abs:src")
+                thumbnailUrl = card.selectFirst(".series-card-cover img")?.attr("abs:src")
                 genre = card.selectFirst(".series-card-genres")?.text()
             }
         }
@@ -86,7 +86,7 @@ abstract class Indratranslations :
 
     override fun getMangaUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -108,7 +108,7 @@ abstract class Indratranslations :
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
         title = doc.selectFirst("h1.story-main-title")!!.text()
-        thumbnail_url = doc.selectFirst("meta[property=og:image]")?.attr("content")
+        thumbnailUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")
         author = doc.selectFirst("div.story-meta-list a[href*=/tac-gia/]")?.text()
 
         val genres = doc.select("div.story-meta-list a[href*=/series-genre/]").eachText()
@@ -116,10 +116,10 @@ abstract class Indratranslations :
         genre = (genres + tags).distinct().filter { it.isNotEmpty() }.joinToString()
 
         status = when (doc.selectFirst("div.story-meta-list a[href*=/trang-thai/]")?.text()?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         description = doc.select("#story-synopsis p").joinToString("\n\n") { it.text() }
@@ -301,8 +301,8 @@ abstract class Indratranslations :
             return SChapter.create().apply {
                 url = link.toHttpUrl().encodedPath
                 name = if (locked) "🔒 $title" else title
-                chapter_number = num
-                date_upload = runCatching {
+                chapterNumber = num
+                dateUpload = runCatching {
                     LocalDateTime.parse(date, dateFormat).toInstant(ZoneOffset.UTC).toEpochMilli()
                 }.getOrDefault(0L)
             }

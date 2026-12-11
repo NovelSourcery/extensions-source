@@ -7,16 +7,16 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.TURNSTILE_AREA
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
@@ -63,10 +63,10 @@ abstract class LunarXNovels :
         ?.let { URLDecoder.decode(it, "UTF-8") }
         ?.ifBlank { null }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
     // recently-updated ignores page entirely, while recent-uploads (the site's "Latest" grid) paginates.
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$API_URL/api/novels/recent-uploads".toHttpUrl().newBuilder().apply {
             addQueryParameter("page", page.toString())
             addQueryParameter("limit", PAGE_SIZE.toString())
@@ -120,7 +120,7 @@ abstract class LunarXNovels :
         return fetchDetails(segments[1]).apply { this.url = segments[1] }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -295,7 +295,7 @@ abstract class LunarXNovels :
                 // No ?lang= marks a legacy chapter for fetchPageText.
                 url = "/novel/$slug/$number"
                 name = titles.getOrNull(number - 1)?.ifBlank { null } ?: "Chapter $number"
-                chapter_number = number.toFloat()
+                chapterNumber = number.toFloat()
             }
         }
     }

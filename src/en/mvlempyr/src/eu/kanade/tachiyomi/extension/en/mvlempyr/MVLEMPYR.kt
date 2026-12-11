@@ -5,17 +5,17 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.setAltTitles
 import kotlinx.serialization.SerialName
@@ -124,12 +124,12 @@ abstract class MVLEMPYR :
 
     private fun buildNovelListUrl(): String = "$chapSite/wp-json/wp/v2/mvl-novels?per_page=10000"
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         ensureCache(client.get(buildNovelListUrl(), headers, Fetch.XHR))
         return getFilteredPage(page, "", FilterList())
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         ensureCache(client.get(buildNovelListUrl(), headers, Fetch.XHR))
         return getFilteredPage(page, "", FilterList(), sortBy = "created")
     }
@@ -255,7 +255,7 @@ abstract class MVLEMPYR :
         title = cleanHtml(titleRendered)
         author = authorNameValue
 
-        thumbnail_url = if (novelCode != null) {
+        thumbnailUrl = if (novelCode != null) {
             "$assetsSite/$novelCode.webp"
         } else if (!bookId.isNullOrBlank()) {
             "$assetsSite/$bookId.webp"
@@ -269,7 +269,7 @@ abstract class MVLEMPYR :
 
     private fun buildMangaDetailsUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -305,11 +305,11 @@ abstract class MVLEMPYR :
             ?.selectFirst("a, span:last-child")?.text() ?: ""
         genre = doc.select(".genre-tags").map { it.text() }.joinToString()
         status = when {
-            doc.selectFirst(".novelstatustextlarge")?.text()?.contains("Ongoing", ignoreCase = true) == true -> SManga.ONGOING
-            doc.selectFirst(".novelstatustextlarge")?.text()?.contains("Completed", ignoreCase = true) == true -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            doc.selectFirst(".novelstatustextlarge")?.text()?.contains("Ongoing", ignoreCase = true) == true -> SManga.Status.ONGOING
+            doc.selectFirst(".novelstatustextlarge")?.text()?.contains("Completed", ignoreCase = true) == true -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
-        thumbnail_url = doc.selectFirst("img.novel-image")?.attr("src")
+        thumbnailUrl = doc.selectFirst("img.novel-image")?.attr("src")
     }
 
     private suspend fun parseChapterList(doc: org.jsoup.nodes.Document): List<SChapter> {
@@ -352,8 +352,8 @@ abstract class MVLEMPYR :
                     SChapter.create().apply {
                         url = "$novelCodeStr-$chapterNumberStr"
                         name = chapterName
-                        date_upload = parseDate(chap.date)
-                        chapter_number = chapterNumberStr.toFloatOrNull() ?: 0f
+                        dateUpload = parseDate(chap.date)
+                        chapterNumber = chapterNumberStr.toFloatOrNull() ?: 0f
                     },
                 )
             }
@@ -363,7 +363,7 @@ abstract class MVLEMPYR :
             page++
         }
 
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     override fun getMangaUrl(manga: SManga): String = mangaPathTemplate.absolute(baseUrl, manga.url)

@@ -6,18 +6,18 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferences
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -193,7 +193,7 @@ abstract class RoyalRoad :
     // Popular novels
     protected open fun buildPopularMangaUrl(page: Int): String = "$baseUrl/fictions/search?page=$page&orderBy=popularity"
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val doc = client.get(buildPopularMangaUrl(page), headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelsFromSearch(doc)
     }
@@ -201,7 +201,7 @@ abstract class RoyalRoad :
     // Latest updates
     protected open fun buildLatestUpdatesUrl(page: Int): String = "$baseUrl/fictions/search?page=$page&orderBy=last_update"
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val doc = client.get(buildLatestUpdatesUrl(page), headers, Fetch.DOCUMENT).asJsoup()
         return parseNovelsFromSearch(doc)
     }
@@ -343,7 +343,7 @@ abstract class RoyalRoad :
                 title = imgElement?.attr("alt")?.takeIf { it.isNotBlank() }
                     ?: linkElement.attr("title").takeIf { it.isNotBlank() }
                     ?: "Unknown Title"
-                thumbnail_url = imgElement?.attr("src")?.let { src ->
+                thumbnailUrl = imgElement?.attr("src")?.let { src ->
                     absoluteUrl(src)
                 } ?: ""
                 url = mangaPath.slug(if (fictionPath.startsWith("/")) fictionPath else "/$fictionPath")
@@ -384,7 +384,7 @@ abstract class RoyalRoad :
     // Manga details + Chapters
     protected open fun buildMangaDetailsUrl(manga: SManga): String = absoluteUrl(mangaPath.resolve(manga.url))
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -412,13 +412,13 @@ abstract class RoyalRoad :
 
         val status = doc.selectFirst("span.label-sm.bg-blue-dark, span.label-sm.bg-yellow, span.label-sm.bg-success")?.text()?.let { statusText ->
             when (statusText.uppercase()) {
-                "ONGOING" -> SManga.ONGOING
-                "HIATUS" -> SManga.ON_HIATUS
-                "COMPLETED" -> SManga.COMPLETED
-                "DROPPED" -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                "ONGOING" -> SManga.Status.ONGOING
+                "HIATUS" -> SManga.Status.ON_HIATUS
+                "COMPLETED" -> SManga.Status.COMPLETED
+                "DROPPED" -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
-        } ?: SManga.UNKNOWN
+        } ?: SManga.Status.UNKNOWN
 
         val cover = doc.selectFirst("img.thumbnail, div.cover-art-container img")?.attr("src")?.let { src ->
             absoluteUrl(src)
@@ -431,7 +431,7 @@ abstract class RoyalRoad :
             this.author = author
             this.description = description
             this.status = status
-            this.thumbnail_url = cover
+            this.thumbnailUrl = cover
             this.genre = genres
         }
     }
@@ -465,8 +465,8 @@ abstract class RoyalRoad :
             SChapter.create().apply {
                 name = chapter.title
                 url = chapterUrl
-                date_upload = parseDate(chapter.date)
-                chapter_number = chapter.order.toFloat()
+                dateUpload = parseDate(chapter.date)
+                chapterNumber = chapter.order.toFloat()
                 if (volume != null) {
                     name = "${volume.title} - $name"
                 }

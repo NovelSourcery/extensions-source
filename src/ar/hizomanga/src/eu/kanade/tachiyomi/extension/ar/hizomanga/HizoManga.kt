@@ -1,16 +1,16 @@
 ﻿package eu.kanade.tachiyomi.novelextension.ar.hizomanga
 
 import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import okhttp3.Request
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -33,13 +33,13 @@ abstract class HizoManga : MadaraNovel() {
     /** "12 - Title" — a bare number only counts when an explicit separator follows. */
     private val chapterSeparatorRegex = Regex("""^(\d+(?:\.\d+)?)\s*[-–—:]\s*""")
 
-    override fun buildPopularMangaRequest(page: Int): Request = GET("$baseUrl/page/$page/?per_page=100&s=&post_type=wp-manga", headers)
+    override fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/page/$page/?per_page=100&s=&post_type=wp-manga").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override fun buildLatestUpdatesRequest(page: Int): Request = GET("$baseUrl/page/$page/?per_page=100&s=&post_type=wp-manga&m_orderby=latest", headers)
+    override fun buildLatestUpdatesRequest(page: Int): Request = Request.Builder().url("$baseUrl/page/$page/?per_page=100&s=&post_type=wp-manga&m_orderby=latest").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request = GET("$baseUrl/page/$page/?per_page=100&s=${query.replace(" ", "+")}&post_type=wp-manga", headers)
+    override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request = Request.Builder().url("$baseUrl/page/$page/?per_page=100&s=${query.replace(" ", "+")}&post_type=wp-manga").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = buildPopularMangaRequest(page)
         val doc = client.get(request.url, request.headers, Fetch.DOCUMENT).asJsoup()
         val mangas = parseNovels(doc)
@@ -60,7 +60,7 @@ abstract class HizoManga : MadaraNovel() {
      * the shared implementation would return nothing. The novel page itself always carries the
      * full list, so parse it from there and keep the shared one only as a fallback.
      */
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -91,11 +91,11 @@ abstract class HizoManga : MadaraNovel() {
     private fun mangaDetailsFromPage(doc: Document, manga: SManga): SManga {
         val details = SManga.create().apply {
             title = doc.selectFirst(".post-title h1, #manga-title h1")?.text() ?: manga.title
-            thumbnail_url = doc.selectFirst(".summary_image img")?.let { img ->
+            thumbnailUrl = doc.selectFirst(".summary_image img")?.let { img ->
                 img.attr("data-lazy-src").ifEmpty { null }
                     ?: img.attr("data-src").ifEmpty { null }
                     ?: img.attr("src").ifEmpty { null }
-            } ?: manga.thumbnail_url
+            } ?: manga.thumbnailUrl
             author = doc.selectFirst(".manga-authors")?.text() ?: manga.author
             description = doc.selectFirst("div.summary__content")?.text()
                 ?: doc.selectFirst("#tab-manga-about")?.text()
@@ -108,9 +108,9 @@ abstract class HizoManga : MadaraNovel() {
                     ?.selectFirst(".summary-content")?.text()
                     ?.contains("Ongoing", ignoreCase = true) == true
             ) {
-                SManga.ONGOING
+                SManga.Status.ONGOING
             } else {
-                SManga.COMPLETED
+                SManga.Status.COMPLETED
             }
         }
         return details.apply { url = manga.url }
@@ -139,8 +139,8 @@ abstract class HizoManga : MadaraNovel() {
                     SChapter.create().apply {
                         url = chapterUrl.removePrefix(baseUrl)
                         this.name = if (element.className().contains("premium-block")) "🔒 $name" else name
-                        date_upload = parseDate(element.selectFirst(".chapter-release-date")?.text().orEmpty())
-                        chapter_number = parsedNumber ?: (total - index).toFloat()
+                        dateUpload = parseDate(element.selectFirst(".chapter-release-date")?.text().orEmpty())
+                        chapterNumber = parsedNumber ?: (total - index).toFloat()
                     },
                 )
             } catch (_: Exception) {

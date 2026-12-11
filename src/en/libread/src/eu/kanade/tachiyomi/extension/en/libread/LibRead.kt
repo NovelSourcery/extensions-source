@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.novelextension.en.libread
 
 import eu.kanade.tachiyomi.multisrc.readnovelfull.ReadNovelFull
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
 import okhttp3.Request
@@ -35,7 +35,7 @@ abstract class LibRead : ReadNovelFull() {
     override fun chapterListPageRequest(manga: SManga, page: Int): Request {
         val base = mangaPathTemplate.absolute(baseUrl, manga.url).trimEnd('/')
         val url = if (page <= 1) base else "$base?$pageParam=$page"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun chapterPageSelector() = "#idData li a"
@@ -62,7 +62,7 @@ abstract class LibRead : ReadNovelFull() {
             title = link.attr("title").ifEmpty { link.text() }
             setSlugUrl(link.attr("abs:href"))
         }
-        thumbnail_url = element.selectFirst("img")?.let { img ->
+        thumbnailUrl = element.selectFirst("img")?.let { img ->
             val src = img.attr("data-src").ifEmpty { img.attr("src") }
             if (src.startsWith("/")) "$baseUrl$src" else src
         }
@@ -193,10 +193,10 @@ abstract class LibRead : ReadNovelFull() {
         if (manga.title.isNullOrBlank()) {
             manga.title = document.selectFirst("div.m-imgtxt h1.tit, div.m-book1 h1.tit")?.text() ?: ""
         }
-        if (manga.thumbnail_url.isNullOrBlank()) {
+        if (manga.thumbnailUrl.isNullOrBlank()) {
             document.selectFirst("div.m-imgtxt img, div.m-book1 img")?.let { img ->
                 val src = img.attr("data-src").ifEmpty { img.attr("src") }
-                manga.thumbnail_url = if (src.startsWith("/")) "$baseUrl$src" else src
+                manga.thumbnailUrl = if (src.startsWith("/")) "$baseUrl$src" else src
             }
         }
         if (manga.description.isNullOrBlank()) {

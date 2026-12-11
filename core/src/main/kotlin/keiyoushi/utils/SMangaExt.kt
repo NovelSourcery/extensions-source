@@ -1,19 +1,24 @@
 package keiyoushi.utils
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.ALT_TITLES
+import keiyoushi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SManga as LibSManga
 
-/**
- * Safely set alternative titles on an SManga instance.
- * Uses reflection to remain compatible with any version of extensions-lib.
- * On Tsundoku (which adds altTitles to SManga), this sets the property directly.
- * On other apps without the property, this silently does nothing.
- */
-@Suppress("UNCHECKED_CAST")
 fun SManga.setAltTitles(titles: List<String>) {
+    tsundokuExtras[ALT_TITLES] = titles
+}
+
+// Reflection keeps extensions working in apps whose SManga has no altTitles.
+internal fun LibSManga.setAltTitles(titles: List<String>) {
     try {
-        this::class.java.getMethod("setAltTitles", List::class.java)
-            .invoke(this, titles)
+        this::class.java.getMethod("setAltTitles", List::class.java).invoke(this, titles)
     } catch (_: Exception) {
-        // altTitles property not available on this version of extensions-lib
     }
+}
+
+@Suppress("UNCHECKED_CAST")
+internal fun LibSManga.getAltTitles(): List<String> = try {
+    this::class.java.getMethod("getAltTitles").invoke(this) as? List<String> ?: emptyList()
+} catch (_: Exception) {
+    emptyList()
 }

@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Novel Updates"
-    versionCode = 21
+    versionCode = 22
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "en"

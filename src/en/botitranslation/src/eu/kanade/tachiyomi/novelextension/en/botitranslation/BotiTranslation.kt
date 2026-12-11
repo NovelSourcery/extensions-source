@@ -6,15 +6,15 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.Serializable
@@ -34,9 +34,9 @@ abstract class BotiTranslation :
 
     private val preferences by getPreferencesLazy()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = search(page, "", "")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = search(page, "", "")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genre = filters.filterIsInstance<GenreFilter>().firstOrNull()?.toUriPart().orEmpty()
@@ -70,7 +70,7 @@ abstract class BotiTranslation :
 
     private fun bookId(url: String): String = url.trimEnd('/').substringAfterLast('/')
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -196,7 +196,7 @@ abstract class BotiTranslation :
             url = id.toString()
             title = bookTitle
             author = bookAuthor
-            thumbnail_url = coverImgUrl
+            thumbnailUrl = coverImgUrl
             description = bookSynopsis
             val tags = tag?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
             genre = (listOfNotNull(genreName) + tags).distinct().joinToString()
@@ -219,8 +219,8 @@ abstract class BotiTranslation :
             return SChapter.create().apply {
                 url = id.toString()
                 name = if (locked) "🔒 $chapterTitle" else chapterTitle
-                chapter_number = chapterOrder.toFloat()
-                date_upload = publishTime ?: 0L
+                chapterNumber = chapterOrder.toFloat()
+                dateUpload = publishTime ?: 0L
             }
         }
     }

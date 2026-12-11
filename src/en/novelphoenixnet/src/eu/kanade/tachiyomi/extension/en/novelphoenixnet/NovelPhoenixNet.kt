@@ -2,18 +2,18 @@ package eu.kanade.tachiyomi.novelextension.en.novelphoenixnet
 
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.multisrc.readnovelfull.ReadNovelFull
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.lib.chapterutils.paginatedChapterList
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.formattedText
 import kotlinx.serialization.json.JsonElement
@@ -34,7 +34,7 @@ abstract class NovelPhoenixNet : ReadNovelFull() {
         val link = element.selectFirst("h3.tit > a")!!
         setSlugUrl(link.absUrl("href"))
         title = link.attr("title").ifBlank { link.text() }
-        thumbnail_url = element.selectFirst(".pic img")?.absUrl("src")
+        thumbnailUrl = element.selectFirst(".pic img")?.absUrl("src")
     }
 
     override fun latestUpdatesSelector() = popularMangaSelector()
@@ -47,7 +47,7 @@ abstract class NovelPhoenixNet : ReadNovelFull() {
             genre != null -> url.addPathSegment("genre").addEncodedPathSegment(genre)
             else -> url.addPathSegment(filters.firstInstanceOrNull<ListingFilter>()?.selected ?: popularPage)
         }
-        return GET(url.addQueryParameter("page", page.toString()).build(), headers)
+        return Request.Builder().url(url.addQueryParameter("page", page.toString()).build()).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(
@@ -66,14 +66,14 @@ abstract class NovelPhoenixNet : ReadNovelFull() {
     override fun mangaDetailsParse(document: Document): SManga = SManga.create().apply {
         val info = document.selectFirst(".m-imgtxt")
         title = document.selectFirst(".m-desc h1.tit")!!.text()
-        thumbnail_url = info?.selectFirst(".pic img")?.absUrl("src")
+        thumbnailUrl = info?.selectFirst(".pic img")?.absUrl("src")
         author = info?.select("a[href^='/author/']")?.joinToString { it.text() }?.ifEmpty { null }
         genre = info?.select("a[href^='/genre/']")?.joinToString { it.text() }?.ifEmpty { null }
         status = when (info?.selectFirst(".glyphicon-time + .right")?.text()?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             document.selectFirst("#novel-summary-inner")?.formattedText()?.let(::append)
@@ -90,7 +90,7 @@ abstract class NovelPhoenixNet : ReadNovelFull() {
     }
 
     // Details and the first chapter-list page come from the same novel page.
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -119,7 +119,7 @@ abstract class NovelPhoenixNet : ReadNovelFull() {
                 Pair(parseChapterPage(doc), page < pageCount)
             },
         )
-        ascending.forEachIndexed { i, chapter -> chapter.chapter_number = (i + 1).toFloat() }
+        ascending.forEachIndexed { i, chapter -> chapter.chapterNumber = (i + 1).toFloat() }
         return ascending.reversed()
     }
 

@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.novelextension.en.freegoodnovel
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParseZonedDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -40,14 +40,14 @@ class NovelDto(
         url = id
         title = this@NovelDto.title
         author = this@NovelDto.author?.takeIf { it.isNotBlank() }
-        thumbnail_url = cover?.takeIf { it.isNotBlank() }?.let { "$baseUrl/api/files/novels/$id/$it" }
+        thumbnailUrl = cover?.takeIf { it.isNotBlank() }?.let { "$baseUrl/api/files/novels/$id/$it" }
         genre = (listOfNotNull(this@NovelDto.genre?.takeIf { it.isNotBlank() }) + tags.map(String::trim))
             .distinctBy(String::lowercase)
             .joinToString()
         status = when (this@NovelDto.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             synopsis?.replace("\r", "")?.replace(extraNewlinesRegex, "\n\n")?.trim()?.let { append(it) }
@@ -75,8 +75,8 @@ class ChapterDto(
         url = "$novelId/$chapterNo"
         // Site chapter titles are just "<novel title> <n>" repeated, so they carry no information.
         name = "Chapter $chapterNo"
-        chapter_number = chapterNo.toFloat()
-        date_upload = dateFormat.tryParseZonedDateTime(created)
+        chapterNumber = chapterNo.toFloat()
+        dateUpload = dateFormat.tryParseZonedDateTime(created)
     }
 }
 

@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.novelextension.en.allnovelfull
 
 import eu.kanade.tachiyomi.multisrc.readnovelfull.ReadNovelFull
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
+import keiyoushi.source.model.SManga
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
 import kotlinx.serialization.Serializable
@@ -25,7 +25,7 @@ abstract class Novgo : ReadNovelFull() {
     override fun chapterListPageRequest(manga: SManga, page: Int): Request {
         val base = mangaPathTemplate.absolute(baseUrl, manga.url).trimEnd('/')
         val url = if (page <= 1) base else "$base?page=$page"
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override fun popularMangaNextPageSelector() = "${super.popularMangaNextPageSelector()}, a[rel=next]"
@@ -42,7 +42,7 @@ abstract class Novgo : ReadNovelFull() {
     override val supportsFilterFetching = true
 
     override suspend fun fetchFilterData(): JsonElement {
-        val doc = client.newCall(GET(baseUrl, headers)).execute().asJsoup()
+        val doc = client.newCall(Request.Builder().url(baseUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().asJsoup()
         return doc.select("ul.fwn-genres-mega-list li a").mapNotNull { a ->
             val name = a.text().trim()
             val path = a.attr("href").trim().removePrefix("/")

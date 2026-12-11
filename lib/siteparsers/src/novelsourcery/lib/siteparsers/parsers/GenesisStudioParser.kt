@@ -1,6 +1,6 @@
 package novelsourcery.lib.siteparsers.parsers
 
-import eu.kanade.tachiyomi.network.GET
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
@@ -12,6 +12,7 @@ import novelsourcery.lib.siteparsers.domainKey
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.jsoup.nodes.Document
 
 class GenesisStudioParser : SiteParser {
@@ -19,7 +20,7 @@ class GenesisStudioParser : SiteParser {
 
     override fun parse(doc: Document, url: HttpUrl, client: OkHttpClient, headers: Headers): String {
         val apiUrl = "$url/__data.json?x-sveltekit-invalidated=001"
-        val response = client.newCall(GET(apiUrl, headers)).execute()
+        val response = client.newCall(Request.Builder().url(apiUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
         val nodes = Json.parseToJsonElement(response.body.string())
             .jsonObject["nodes"]!!.jsonArray
 

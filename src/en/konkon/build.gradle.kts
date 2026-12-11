@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Konkon"
-    versionCode = 10
+    versionCode = 11
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "en"

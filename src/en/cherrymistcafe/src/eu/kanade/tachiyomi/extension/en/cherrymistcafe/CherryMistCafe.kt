@@ -7,16 +7,16 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -43,16 +43,16 @@ abstract class CherryMistCafe :
 
     private val apiHeaders: Headers by lazy { headers.newBuilder().set("X-CM-Reader", "1").build() }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = seriesPage(page) { addQueryParameter("sort", "popular") }
+    override suspend fun getPopularMangaList(page: Int): MangasPage = seriesPage(page) { addQueryParameter("sort", "popular") }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = seriesPage(page) {}
+    override suspend fun getLatestMangaList(page: Int): MangasPage = seriesPage(page) {}
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) return seriesPage(page) { addQueryParameter("q", query.trim()) }
         val sort = filters.firstInstanceOrNull<SortFilter>()?.state ?: 0
         val status = filters.firstInstanceOrNull<StatusFilter>()?.value
         val genre = filters.firstInstanceOrNull<GenreFilter>()?.value
-        if (status == null && genre == null) return if (sort == 0) getPopularManga(page) else getLatestUpdates(page)
+        if (status == null && genre == null) return if (sort == 0) getPopularMangaList(page) else getLatestMangaList(page)
 
         // The API cannot filter, so filter the whole catalogue like the site does.
         val matches = api("series").parseAs<List<SeriesDto>>()
@@ -96,7 +96,7 @@ abstract class CherryMistCafe :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -117,8 +117,8 @@ abstract class CherryMistCafe :
                         url = chapter.slug!!
                         val title = chapter.title?.trim()?.ifEmpty { null } ?: "Chapter ${chapter.chapterNumber}"
                         name = if (locked) "🔒 $title" else title
-                        chapter.chapterNumber?.let { chapter_number = it }
-                        date_upload = Instant.tryParse(chapter.publishedAt ?: chapter.createdAt)
+                        chapter.chapterNumber?.let { chapterNumber = it }
+                        dateUpload = Instant.tryParse(chapter.publishedAt ?: chapter.createdAt)
                     }
                 }
                 .asReversed()

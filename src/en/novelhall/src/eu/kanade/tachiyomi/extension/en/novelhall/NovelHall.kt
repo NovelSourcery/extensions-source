@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.novelextension.en.novelhall
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.Request
@@ -41,9 +41,9 @@ abstract class NovelHall :
     private var lastGenreSlug: String? = null
     private var lastGenreName: String? = null
 
-    protected open fun buildPopularMangaRequest(page: Int): Request = GET(if (page <= 1) "$baseUrl/all2022.html" else "$baseUrl/all2022-$page.html", headers)
+    protected open fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url(if (page <= 1) "$baseUrl/all2022.html" else "$baseUrl/all2022-$page.html").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val popularRequest = buildPopularMangaRequest(page)
         val response = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT)
         val document = response.asJsoup()
@@ -59,7 +59,7 @@ abstract class NovelHall :
             SManga.create().apply {
                 url = mangaPathTemplate.slug(href)
                 title = element.text()
-                thumbnail_url = null // No cover in list view
+                thumbnailUrl = null // No cover in list view
             }
         }
 
@@ -73,7 +73,7 @@ abstract class NovelHall :
                 SManga.create().apply {
                     url = mangaPathTemplate.slug(href)
                     title = link.text()
-                    thumbnail_url = null
+                    thumbnailUrl = null
                 }
             }.distinctBy { it.url }
         }
@@ -99,9 +99,9 @@ abstract class NovelHall :
 
     private fun novelPath(href: String): String? = href.replace(HOST_PREFIX_REGEX, "").takeIf { NOVEL_PATH_REGEX.matches(it) }
 
-    protected open fun buildLatestUpdatesRequest(page: Int): Request = if (page <= 1) GET("$baseUrl/lastupdate.html", headers) else buildPopularMangaRequest(page - 1)
+    protected open fun buildLatestUpdatesRequest(page: Int): Request = if (page <= 1) Request.Builder().url("$baseUrl/lastupdate.html").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build() else buildPopularMangaRequest(page - 1)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latestRequest = buildLatestUpdatesRequest(page)
         val response = client.get(latestRequest.url, latestRequest.headers, Fetch.DOCUMENT)
         val document = response.asJsoup()
@@ -113,7 +113,7 @@ abstract class NovelHall :
     protected open fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         if (query.isNotBlank()) {
             val url = "$baseUrl/index.php?s=so&module=book&keyword=${java.net.URLEncoder.encode(query, "UTF-8")}"
-            return GET(url, headers)
+            return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         filters.forEach { filter ->
@@ -122,9 +122,9 @@ abstract class NovelHall :
                     val selectedGenre = filter.getSelectedGenre()
                     if (selectedGenre != null) {
                         return if (page == 1) {
-                            GET("$baseUrl/genre/$selectedGenre/", headers)
+                            Request.Builder().url("$baseUrl/genre/$selectedGenre/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
                         } else {
-                            GET("$baseUrl/genre/$selectedGenre/$page/", headers)
+                            Request.Builder().url("$baseUrl/genre/$selectedGenre/$page/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
                         }
                     }
                 }
@@ -132,7 +132,7 @@ abstract class NovelHall :
                 is SortFilter -> {
                     val selectedSort = filter.getSelectedSort()
                     if (selectedSort != null) {
-                        return GET("$baseUrl/$selectedSort", headers)
+                        return Request.Builder().url("$baseUrl/$selectedSort").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
                     }
                 }
 
@@ -170,7 +170,7 @@ abstract class NovelHall :
             SManga.create().apply {
                 url = mangaPathTemplate.slug(href)
                 title = name
-                thumbnail_url = null
+                thumbnailUrl = null
             }
         }
 
@@ -180,10 +180,10 @@ abstract class NovelHall :
     protected open fun buildMangaDetailsRequest(manga: SManga): Request {
         val resolved = mangaPathTemplate.resolve(manga.url)
         val url = siteUrl(resolved)
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -205,7 +205,7 @@ abstract class NovelHall :
 
         title = document.selectFirst(".book-info > h1")?.text() ?: "Untitled"
 
-        thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")
+        thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
 
         // The full untruncated synopsis lives in the hidden js-close-wrap span
         description = (
@@ -231,10 +231,10 @@ abstract class NovelHall :
         val statusText = totalSection?.select("span")?.find { it.text().contains("Status") }?.text()?.replace("Status：", "")?.replace("Active", "Ongoing")?.trim()?.lowercase() ?: ""
 
         status = when {
-            statusText.contains("ongoing") -> SManga.ONGOING
-            statusText.contains("completed") -> SManga.COMPLETED
-            statusText.contains("hiatus") -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            statusText.contains("ongoing") -> SManga.Status.ONGOING
+            statusText.contains("completed") -> SManga.Status.COMPLETED
+            statusText.contains("hiatus") -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
 
         // Parse genres

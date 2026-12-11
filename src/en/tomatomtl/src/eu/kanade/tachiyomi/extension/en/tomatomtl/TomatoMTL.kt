@@ -6,22 +6,22 @@ import android.util.Log
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
@@ -49,6 +49,7 @@ import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.jsoup.Jsoup
@@ -156,7 +157,7 @@ abstract class TomatoMTL :
     private fun gardenToken(refresh: Boolean): String = synchronized(this) {
         val cached = gardenTokenValue
         if (!refresh && cached != null && System.currentTimeMillis() < gardenTokenExpiry) return cached
-        val body = client.newCall(GET("$baseUrl/api/garden-token.php", headers)).execute().use { it.body.string() }
+        val body = client.newCall(Request.Builder().url("$baseUrl/api/garden-token.php").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().use { it.body.string() }
         val result = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
         val token = result?.get("token")?.jsonPrimitive?.contentOrNull
             ?.takeIf { result["success"]?.jsonPrimitive?.booleanOrNull == true }
@@ -210,7 +211,7 @@ abstract class TomatoMTL :
     private fun buildPopularMangaUrl(page: Int): String = // Garden popular novels API - using garden-stats.php
         "$baseUrl/api/garden-stats.php?action=popular&period=all&page=$page&page_size=20"
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseStatsResponse(client.get(buildPopularMangaUrl(page), headers, Fetch.XHR).body.string())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseStatsResponse(client.get(buildPopularMangaUrl(page), headers, Fetch.XHR).body.string())
 
     private suspend fun parseStatsResponse(body: String): MangasPage {
         val jsonResult = json.parseToJsonElement(body).jsonObject
@@ -268,7 +269,7 @@ abstract class TomatoMTL :
             SManga.create().apply {
                 this.url = url
                 title = cleanTitle(translatedTitles.getOrNull(index) ?: titlesToTranslate.getOrNull(index) ?: "Unknown")
-                thumbnail_url = cover
+                thumbnailUrl = cover
                 this.author = author
             }
         }
@@ -344,7 +345,7 @@ abstract class TomatoMTL :
 
     private fun buildLatestUpdatesUrl(page: Int): String = "$baseUrl/api/garden-stats.php?action=recent&period=all&page=$page&page_size=20"
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseStatsResponse(client.get(buildLatestUpdatesUrl(page), headers, Fetch.XHR).body.string())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseStatsResponse(client.get(buildLatestUpdatesUrl(page), headers, Fetch.XHR).body.string())
 
     // ======================== Search ========================
 
@@ -573,7 +574,7 @@ abstract class TomatoMTL :
                 SManga.create().apply {
                     this.url = url
                     title = cleanTitle(translatedTitles.getOrNull(index) ?: titlesToTranslate.getOrNull(index) ?: "Unknown")
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                     this.author = author
                 }
             }
@@ -636,7 +637,7 @@ abstract class TomatoMTL :
             SManga.create().apply {
                 this.url = url
                 title = cleanTitle(translatedTitles.getOrNull(index) ?: titlesToTranslate.getOrNull(index) ?: "Unknown")
-                thumbnail_url = cover
+                thumbnailUrl = cover
                 this.author = author
             }
         }
@@ -683,7 +684,7 @@ abstract class TomatoMTL :
                 SManga.create().apply {
                     this.url = url
                     title = cleanTitle(translatedTitles.getOrNull(index) ?: titlesToTranslate.getOrNull(index) ?: "Unknown")
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                     this.author = author
                 }
             }
@@ -746,7 +747,7 @@ abstract class TomatoMTL :
                 SManga.create().apply {
                     this.url = url
                     title = cleanTitle(translatedTitles.getOrNull(index) ?: titlesToTranslate.getOrNull(index) ?: "Unknown")
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                     this.author = author
                 }
             }
@@ -809,7 +810,7 @@ abstract class TomatoMTL :
                 SManga.create().apply {
                     this.url = url
                     title = cleanTitle(translatedTitles.getOrNull(index) ?: titlesToTranslate.getOrNull(index) ?: "Unknown")
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                     this.author = author
                 }
             }
@@ -918,7 +919,7 @@ abstract class TomatoMTL :
      * Garden novels: details come from the garden-stats API instead of HTML (garden novel pages
      * require login). Regular novels: details+chapters live on the same page - fetch it once.
      */
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -1008,7 +1009,7 @@ abstract class TomatoMTL :
                                 author = rawAuthor ?: manga.author
 
                                 rawCover?.let { cover ->
-                                    thumbnail_url = if (cover.contains("wsrv.nl") || cover.contains("cover-img.raudo.eu.org")) {
+                                    thumbnailUrl = if (cover.contains("wsrv.nl") || cover.contains("cover-img.raudo.eu.org")) {
                                         cover
                                     } else {
                                         val hexCover = stringToHex(cover)
@@ -1039,9 +1040,9 @@ abstract class TomatoMTL :
                                 }
 
                                 status = when (rawStatus?.lowercase()) {
-                                    "completed", "finished", "完结" -> SManga.COMPLETED
-                                    "ongoing", "连载", "连载中" -> SManga.ONGOING
-                                    else -> SManga.UNKNOWN
+                                    "completed", "finished", "完结" -> SManga.Status.COMPLETED
+                                    "ongoing", "连载", "连载中" -> SManga.Status.ONGOING
+                                    else -> SManga.Status.UNKNOWN
                                 }
                             }
 
@@ -1133,7 +1134,7 @@ abstract class TomatoMTL :
             )
 
             // Cover
-            thumbnail_url = bookCover?.let { decodeUnicodeEscapes(it) }?.let { linkCover(it) }
+            thumbnailUrl = bookCover?.let { decodeUnicodeEscapes(it) }?.let { linkCover(it) }
                 ?: document.selectFirst("#book_cover")?.attr("data-src")?.let { linkCover(it) }
                 ?: document.selectFirst("#book_cover")?.attr("src")?.let { linkCover(it) }
                 ?: document.selectFirst("#book_cover_link")?.attr("href")?.let { linkCover(it) }
@@ -1154,9 +1155,9 @@ abstract class TomatoMTL :
             val statusBadge = metadataItems.find { it.text().contains("Status") }
                 ?.selectFirst(".badge")?.text()?.lowercase()
             status = when {
-                statusBadge?.contains("completed") == true -> SManga.COMPLETED
-                statusBadge?.contains("ongoing") == true -> SManga.ONGOING
-                else -> SManga.UNKNOWN
+                statusBadge?.contains("completed") == true -> SManga.Status.COMPLETED
+                statusBadge?.contains("ongoing") == true -> SManga.Status.ONGOING
+                else -> SManga.Status.UNKNOWN
             }
 
             // Description - prefer JS variable, decode unicode escapes, HTML entities, and translate
@@ -1281,7 +1282,7 @@ abstract class TomatoMTL :
                                 SChapter.create().apply {
                                     url = manga.resolvedUrl() + "/error"
                                     name = "⚠️ $error"
-                                    chapter_number = 0f
+                                    chapterNumber = 0f
                                 },
                             )
                         }
@@ -1307,7 +1308,7 @@ abstract class TomatoMTL :
                                     SChapter.create().apply {
                                         url = "/garden/$source/$hexId/${URLEncoder.encode(chapterUrl, "UTF-8")}-$index"
                                         name = cleanedChapterName
-                                        chapter_number = (index + 1).toFloat()
+                                        chapterNumber = (index + 1).toFloat()
                                     },
                                 )
                                 chapterNames.add(cleanedChapterName)
@@ -1337,7 +1338,7 @@ abstract class TomatoMTL :
                         SChapter.create().apply {
                             url = manga.resolvedUrl() + "/0"
                             name = "⚠️ Login Required"
-                            chapter_number = 0f
+                            chapterNumber = 0f
                         },
                     )
                 }
@@ -1347,17 +1348,17 @@ abstract class TomatoMTL :
                         SChapter.create().apply {
                             url = manga.resolvedUrl() + "/info"
                             name = "⚠️ Garden novels require login on TomatoMTL website"
-                            chapter_number = 0f
+                            chapterNumber = 0f
                         },
                     )
-                }.sortedByDescending { it.chapter_number }
+                }.sortedByDescending { it.chapterNumber }
             } catch (e: Exception) {
                 Log.e("TomatoMTL", "Error fetching garden chapter list: ${e.message}")
                 listOf(
                     SChapter.create().apply {
                         url = manga.resolvedUrl() + "/error"
                         name = "Error loading chapters: ${e.message}"
-                        chapter_number = 0f
+                        chapterNumber = 0f
                     },
                 )
             }
@@ -1394,7 +1395,7 @@ abstract class TomatoMTL :
                     val chapterNumMatch = Regex("""#?(\d+)""").find(
                         link.selectFirst(".chapter-number")?.text() ?: chapterName,
                     )
-                    chapter_number = chapterNumMatch?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+                    chapterNumber = chapterNumMatch?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
                 }
 
                 // Avoid duplicates
@@ -1422,7 +1423,7 @@ abstract class TomatoMTL :
         }
 
         // Sort by chapter number in descending order (newest first)
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 
     /**
@@ -1469,7 +1470,7 @@ abstract class TomatoMTL :
                             SChapter.create().apply {
                                 url = "/book/$bookId/$chapterId"
                                 name = chapterTitle
-                                chapter_number = (index + 1).toFloat()
+                                chapterNumber = (index + 1).toFloat()
                             },
                         )
                         chapterNames.add(chapterTitle)
@@ -1502,7 +1503,7 @@ abstract class TomatoMTL :
             }
 
             // Sort chapters by chapter_number descending (newest first)
-            chapters.sortedByDescending { it.chapter_number }
+            chapters.sortedByDescending { it.chapterNumber }
         }
     }
 
@@ -2274,7 +2275,7 @@ abstract class TomatoMTL :
     // bare Thread{} when the source cache is empty, so it cannot call a suspend function here.
     private fun refreshSources() {
         try {
-            val response = client.newCall(GET("$gardenApiBase/sources", headers)).execute()
+            val response = client.newCall(Request.Builder().url("$gardenApiBase/sources").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute()
             val responseBody = response.body.string()
             val jsonResult = json.parseToJsonElement(responseBody).jsonObject
 

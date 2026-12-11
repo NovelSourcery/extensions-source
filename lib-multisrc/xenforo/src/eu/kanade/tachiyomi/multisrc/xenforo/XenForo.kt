@@ -1,17 +1,17 @@
 package eu.kanade.tachiyomi.multisrc.xenforo
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
@@ -69,10 +69,10 @@ abstract class XenForo :
 
     protected open fun buildPopularMangaRequest(page: Int): Request {
         val forum = forums.first()
-        return GET("$baseUrl/forums/.${forum.second}/page-$page/", headers)
+        return Request.Builder().url("$baseUrl/forums/.${forum.second}/page-$page/").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val response = client.newCall(buildPopularMangaRequest(page)).execute()
         val doc = response.asJsoup()
         val mangas = parseForumListing(doc)
@@ -95,7 +95,7 @@ abstract class XenForo :
             SManga.create().apply {
                 title = extractTitle(el.selectFirst(".structItem-title")!!)
                 url = mangaPathTemplate.slug("/threads/$threadUrl")
-                thumbnail_url = el.selectFirst(".structItem-cell--icon img")?.let { extractImage(it) } ?: ""
+                thumbnailUrl = el.selectFirst(".structItem-cell--icon img")?.let { extractImage(it) } ?: ""
                 author = el.selectFirst("a.username")?.text()
             }
         }
@@ -106,7 +106,7 @@ abstract class XenForo :
     // region Latest (not supported, returns empty)
 
     protected open fun buildLatestUpdatesRequest(page: Int): Request = buildPopularMangaRequest(page)
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     // endregion
 
@@ -117,7 +117,7 @@ abstract class XenForo :
             searchId = "1"
         }
         if (page > totalSearchPages) {
-            return GET("$baseUrl/search/1/?q=empty&page=9999", headers)
+            return Request.Builder().url("$baseUrl/search/1/?q=empty&page=9999").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
         }
 
         var forumId = forums.first().second
@@ -152,7 +152,7 @@ abstract class XenForo :
             .addQueryParameter("g", "1")
             .build()
 
-        return GET(url, headers)
+        return Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -172,7 +172,7 @@ abstract class XenForo :
             SManga.create().apply {
                 title = extractTitle(linkEl)
                 url = mangaPathTemplate.slug("/threads/${handleNovelUrl(linkEl.attr("href"))}")
-                thumbnail_url = el.selectFirst(".contentRow-figure img")?.let { extractImage(it) } ?: ""
+                thumbnailUrl = el.selectFirst(".contentRow-figure img")?.let { extractImage(it) } ?: ""
                 author = el.selectFirst("a.username")?.text()
             }
         }
@@ -185,9 +185,9 @@ abstract class XenForo :
 
     // region Manga details + Chapters
 
-    protected open fun buildMangaDetailsRequest(manga: SManga): Request = GET(mangaPathTemplate.absolute(baseUrl, manga.url) + "/threadmarks?per_page=200", headers)
+    protected open fun buildMangaDetailsRequest(manga: SManga): Request = Request.Builder().url(mangaPathTemplate.absolute(baseUrl, manga.url) + "/threadmarks?per_page=200").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -211,10 +211,10 @@ abstract class XenForo :
             ?.selectFirst("dd")?.text()
 
         val status = when (statusText) {
-            "Ongoing", "Incomplete" -> SManga.ONGOING
-            "Completed" -> SManga.COMPLETED
-            "Hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "Ongoing", "Incomplete" -> SManga.Status.ONGOING
+            "Completed" -> SManga.Status.COMPLETED
+            "Hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
 
         val usernameElements = doc.select(".username")
@@ -223,7 +223,7 @@ abstract class XenForo :
                 val userId = usernameElements.first()!!.attr("data-user-id")
                 try {
                     val tooltipDoc = client.newCall(
-                        GET("$baseUrl/members/.$userId?tooltip=true", headers),
+                        Request.Builder().url("$baseUrl/members/.$userId?tooltip=true").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build(),
                     ).execute().asJsoup()
                     tooltipDoc.selectFirst(".memberTooltip-avatar img")
                 } catch (_: Exception) {
@@ -249,7 +249,7 @@ abstract class XenForo :
 
         return SManga.create().apply {
             this.title = title
-            this.thumbnail_url = imgEl?.let { extractImage(it) } ?: ""
+            this.thumbnailUrl = imgEl?.let { extractImage(it) } ?: ""
             this.description = description
             this.author = usernameElements.joinToString { it.text() }
             this.genre = tags.joinToString()
@@ -276,7 +276,7 @@ abstract class XenForo :
         val baseThreadUrl = firstUrl.substringBefore("/threadmarks")
         for (page in 2..totalPages) {
             val pageDoc = fetchThreadmarksPage(
-                client.newCall(GET("$baseThreadUrl/threadmarks?per_page=200&page=$page", headers)).execute(),
+                client.newCall(Request.Builder().url("$baseThreadUrl/threadmarks?per_page=200&page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute(),
             )
             chapters.addAll(parseChapters(pageDoc, page))
         }
@@ -303,8 +303,8 @@ abstract class XenForo :
             SChapter.create().apply {
                 name = linkEl.text()
                 url = shrinkChapterUrl(linkEl.attr("href"))
-                chapter_number = ((page - 1) * 200 + index).toFloat()
-                date_upload = timeEl?.let { parseDate(it) } ?: 0L
+                chapterNumber = ((page - 1) * 200 + index).toFloat()
+                dateUpload = timeEl?.let { parseDate(it) } ?: 0L
             }
         }
     }
@@ -337,7 +337,7 @@ abstract class XenForo :
     }
 
     override suspend fun fetchPageText(page: Page): String {
-        val doc = client.newCall(GET(if (page.url.startsWith("http")) page.url else baseUrl + page.url, headers)).execute().asJsoup()
+        val doc = client.newCall(Request.Builder().url(if (page.url.startsWith("http")) page.url else baseUrl + page.url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().asJsoup()
         val postId = page.url.substringAfterLast("#")
         val post = doc.selectFirst("#js-$postId") ?: doc.selectFirst(".message-body")
         val message = post?.selectFirst(".bbWrapper") ?: return ""

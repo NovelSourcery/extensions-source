@@ -5,17 +5,17 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.formattedText
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -54,7 +54,7 @@ abstract class LightNovelTranslation :
         if (!query.isNullOrBlank()) addQueryParameter("field-search", query)
     }.build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaListResponse(client.get(buildBrowseUrl(page, "most-liked"), headers, Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaListResponse(client.get(buildBrowseUrl(page, "most-liked"), headers, Fetch.DOCUMENT))
 
     private fun parseMangaListResponse(response: Response): MangasPage {
         val doc = response.asJsoup()
@@ -69,7 +69,7 @@ abstract class LightNovelTranslation :
                 SManga.create().apply {
                     this.title = title
                     this.url = mangaPath.slug(url.removePrefix(baseUrl))
-                    thumbnail_url = cover
+                    thumbnailUrl = cover
                 }
             } catch (e: Exception) {
                 null
@@ -79,13 +79,13 @@ abstract class LightNovelTranslation :
         return MangasPage(mangas, hasNextPage)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaListResponse(client.get(buildBrowseUrl(page, "most-recent"), headers, Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaListResponse(client.get(buildBrowseUrl(page, "most-recent"), headers, Fetch.DOCUMENT))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseMangaListResponse(client.get(buildBrowseUrl(page, "most-recent", query.trim()), headers, Fetch.DOCUMENT))
 
     private fun buildMangaDetailsUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -100,15 +100,15 @@ abstract class LightNovelTranslation :
     }
 
     private fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
-        thumbnail_url = doc.selectFirst("div.novel-image img")?.attr("abs:src")
+        thumbnailUrl = doc.selectFirst("div.novel-image img")?.attr("abs:src")
         title = doc.selectFirst("div.novel_title h3")?.text() ?: ""
 
         val statusText = doc.selectFirst("div.novel_status")?.text() ?: ""
         status = when {
-            statusText.contains("Ongoing", ignoreCase = true) -> SManga.ONGOING
-            statusText.contains("Hiatus", ignoreCase = true) -> SManga.ON_HIATUS
-            statusText.contains("Completed", ignoreCase = true) -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            statusText.contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
+            statusText.contains("Hiatus", ignoreCase = true) -> SManga.Status.ON_HIATUS
+            statusText.contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
 
         author = doc.selectFirst("div.novel_detail_info li:contains(Author)")
@@ -157,7 +157,7 @@ abstract class LightNovelTranslation :
                     SChapter.create().apply {
                         url = chapterUrl.removePrefix(baseUrl)
                         this.name = if (locked) "🔒 $name" else name
-                        chapter_number = counter
+                        chapterNumber = counter
                     }
                 }
             }

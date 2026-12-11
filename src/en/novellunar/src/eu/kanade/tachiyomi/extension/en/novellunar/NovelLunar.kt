@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.novelextension.en.novellunar
 
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.async
@@ -27,9 +27,9 @@ abstract class NovelLunar :
     KeiSource(),
     NovelSource {
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getListing("ranking", page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getListing("ranking", page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getListing("latest", page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getListing("latest", page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) {
@@ -62,7 +62,7 @@ abstract class NovelLunar :
             SManga.create().apply {
                 url = card.attr("href").removePrefix("/novel/").substringBefore("/")
                 title = img.attr("alt")
-                thumbnail_url = img.absUrl("src")
+                thumbnailUrl = img.absUrl("src")
             }
         }.distinctBy { it.url }
         val hasNextPage = selectFirst("nav[aria-label=Pagination] a[aria-label=\"Next page\"][aria-disabled=false]") != null
@@ -78,7 +78,7 @@ abstract class NovelLunar :
         return parseDetails(client.get("$baseUrl/novel/$slug", Fetch.DOCUMENT).asJsoup()).apply { this.url = slug }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -97,16 +97,16 @@ abstract class NovelLunar :
         val header = document.select("h1").first { it.parent()?.normalName() != "a" }
         val info = header.parent()!!
         title = header.text()
-        thumbnail_url = document.selectFirst("img[src*=img.novellunar.com]")?.absUrl("src")
+        thumbnailUrl = document.selectFirst("img[src*=img.novellunar.com]")?.absUrl("src")
         author = document.selectFirst("a[href^=/author/]")?.text()
 
         val statusText = document.selectFirst("img[src*=img.novellunar.com] + span")?.text()?.lowercase()
         status = when {
-            statusText == null -> SManga.UNKNOWN
-            "ongoing" in statusText -> SManga.ONGOING
-            "completed" in statusText -> SManga.COMPLETED
-            "hiatus" in statusText -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            statusText == null -> SManga.Status.UNKNOWN
+            "ongoing" in statusText -> SManga.Status.ONGOING
+            "completed" in statusText -> SManga.Status.COMPLETED
+            "hiatus" in statusText -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
 
         val category = info.select("> a[href$=-online-novel]").map { it.text() }

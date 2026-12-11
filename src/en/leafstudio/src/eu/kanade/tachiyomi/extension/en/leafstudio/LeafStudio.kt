@@ -5,17 +5,17 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.SlugPath
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
@@ -71,9 +71,9 @@ abstract class LeafStudio :
             .build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseNovelList(client.get(buildPopularMangaUrl(page), headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseNovelList(client.get(buildPopularMangaUrl(page), headers, Fetch.DOCUMENT).asJsoup())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseNovelList(client.get(buildLatestUpdatesUrl(page), headers, Fetch.DOCUMENT).asJsoup())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseNovelList(client.get(buildLatestUpdatesUrl(page), headers, Fetch.DOCUMENT).asJsoup())
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = parseNovelList(client.get(buildSearchMangaUrl(page, query, filters), headers, Fetch.DOCUMENT).asJsoup())
 
@@ -82,7 +82,7 @@ abstract class LeafStudio :
             SManga.create().apply {
                 setSlugUrl(element.attr("abs:href"))
                 title = element.selectFirst("p.novel-item-title")?.text().orEmpty()
-                thumbnail_url = element.selectFirst("img.novel-item-Cover")?.attr("abs:src")
+                thumbnailUrl = element.selectFirst("img.novel-item-Cover")?.attr("abs:src")
             }
         }
         // The site has a single small catalog; /novels/page/N repeats page 1 (no real pagination).
@@ -93,7 +93,7 @@ abstract class LeafStudio :
 
     private fun buildMangaDetailsUrl(manga: SManga): String = mangaPath.absolute(baseUrl, manga.url)
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -110,15 +110,15 @@ abstract class LeafStudio :
 
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
         title = document.selectFirst("h1.title")?.text().orEmpty()
-        thumbnail_url = document.selectFirst("img#novel_cover")?.attr("abs:src")
+        thumbnailUrl = document.selectFirst("img#novel_cover")?.attr("abs:src")
         description = document.select("div.desc_div > p").joinToString("\n\n") { it.text() }.ifBlank { null }
         genre = document.select("div#tags_div > a.novel_genre").joinToString { it.text() }.ifBlank { null }
         status = when (document.selectFirst("a#novel_status")?.text()) {
-            "Active" -> SManga.ONGOING
-            "Completed" -> SManga.COMPLETED
-            "Hiatus" -> SManga.ON_HIATUS
-            "Dropped", "Cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "Active" -> SManga.Status.ONGOING
+            "Completed" -> SManga.Status.COMPLETED
+            "Hiatus" -> SManga.Status.ON_HIATUS
+            "Dropped", "Cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -136,7 +136,7 @@ abstract class LeafStudio :
             SChapter.create().apply {
                 setUrlWithoutDomain(href)
                 name = if (locked) "🔒 $rawName" else rawName
-                chapter_number = Regex("""Chapter\s+(\d+(?:\.\d+)?)""").find(rawName)
+                chapterNumber = Regex("""Chapter\s+(\d+(?:\.\d+)?)""").find(rawName)
                     ?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
             }
         }

@@ -4,9 +4,9 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.multisrc.lightnovelwpnovel.LightNovelWPNovel
 import eu.kanade.tachiyomi.source.ConfigurableSource
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.setAltTitles
 import org.jsoup.nodes.Document
@@ -19,7 +19,7 @@ abstract class KatReadingCafe :
     private val preferences by getPreferencesLazy()
 
     override fun parseMangaDetails(doc: Document): SManga = SManga.create().apply {
-        thumbnail_url = parseImageUrl(doc.selectFirst(".thumb img, .thumbook img, img.ts-post-image"))
+        thumbnailUrl = parseImageUrl(doc.selectFirst(".thumb img, .thumbook img, img.ts-post-image"))
 
         title = doc.selectFirst(".entry-title")?.text()?.takeIf { it.isNotEmpty() }
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.substringBefore(" - ")?.trim()
@@ -36,11 +36,11 @@ abstract class KatReadingCafe :
 
         val statusText = doc.select(".sertostat, .spe, .serl").text().lowercase()
         status = when {
-            statusText.contains("completed") -> SManga.COMPLETED
-            statusText.contains("ongoing") -> SManga.ONGOING
-            statusText.contains("hiatus") -> SManga.ON_HIATUS
-            statusText.contains("dropped") -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            statusText.contains("completed") -> SManga.Status.COMPLETED
+            statusText.contains("ongoing") -> SManga.Status.ONGOING
+            statusText.contains("hiatus") -> SManga.Status.ON_HIATUS
+            statusText.contains("dropped") -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         val altNames = doc.select(".spe span:contains(Alternative), .infox .alternative, .seriestualt")
