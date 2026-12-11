@@ -6,12 +6,12 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
-import keiyoushi.source.KeiSourceTracker
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.lib.chapterutils.shouldReturnExisting
 import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.source.KeiSource
+import keiyoushi.source.KeiSourceTracker
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter

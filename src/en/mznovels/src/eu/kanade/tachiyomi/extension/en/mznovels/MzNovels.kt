@@ -295,7 +295,7 @@ abstract class MzNovels :
         )
 
         return merged.mapIndexed { index, chapter ->
-            chapter.apply { chapter_number = (merged.size - index).toFloat() }
+            chapter.apply { chapterNumber = (merged.size - index).toFloat() }
         }
     }
 

@@ -18,11 +18,9 @@ interface KeiSourceTracker : SourceTracker {
 
     suspend fun onUnfavorited(manga: SManga, categories: List<String>) = Unit
 
-    override suspend fun onChaptersRead(manga: LibSManga, changedChapters: List<LibSChapter>, allChapters: List<LibSChapter>, categories: List<String>) =
-        onChaptersRead(manga.toCore(), changedChapters.map { it.toCore() }, allChapters.map { it.toCore() }, categories)
+    override suspend fun onChaptersRead(manga: LibSManga, changedChapters: List<LibSChapter>, allChapters: List<LibSChapter>, categories: List<String>) = onChaptersRead(manga.toCore(), changedChapters.map { it.toCore() }, allChapters.map { it.toCore() }, categories)
 
-    override suspend fun onChaptersUnread(manga: LibSManga, changedChapters: List<LibSChapter>, allChapters: List<LibSChapter>, categories: List<String>) =
-        onChaptersUnread(manga.toCore(), changedChapters.map { it.toCore() }, allChapters.map { it.toCore() }, categories)
+    override suspend fun onChaptersUnread(manga: LibSManga, changedChapters: List<LibSChapter>, allChapters: List<LibSChapter>, categories: List<String>) = onChaptersUnread(manga.toCore(), changedChapters.map { it.toCore() }, allChapters.map { it.toCore() }, categories)
 
     override suspend fun onFavorited(manga: LibSManga, categories: List<String>) = onFavorited(manga.toCore(), categories)
 

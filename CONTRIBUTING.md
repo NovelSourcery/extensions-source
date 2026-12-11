@@ -2228,87 +2228,67 @@ Please **test your changes by compiling through Android Studio** before submitti
 - This PR is AI-assisted, I have reviewed the changes manually and confirmed they are not slop
 ## Novel Source Extensions
 
-Tsundoku extends Tachiyomi/Mihon with novel (text-based) reading support. Novel sources return HTML/text content instead of images.
+Tsundoku adds novel (text) sources. A novel source returns the chapter text as HTML instead of image pages.
 
-### 1. Kotlin Extensions (KT)
+### Writing a novel source
 
-KT novel extensions live in this repository and implement the `NovelSource` interface:
-
-```kotlin
-interface NovelSource {
-    suspend fun fetchPageText(page: Page): String
-}
-```
-
+A novel source is a normal `KeiSource` that also implements `NovelSource` and overrides `fetchPageText`.
+`getPageList` returns a single page carrying the chapter url, and the app asks `fetchPageText` for its text:
 
 ```kotlin
-class MyNovelSource : HttpSource(),NovelSource() {
+@Source
+abstract class ExampleNovels :
+    KeiSource(),
+    NovelSource {
     override val baseUrl = "https://example.com"
-    override val name = "Example Novels"
-    override val lang = "en"
-    override val isNovelSource = true
 
+    override suspend fun getPopularMangaList(page: Int): MangasPage { /* ... */ }
 
-    // Standard Tachiyomi source methods
-    override fun popularMangaRequest(page: Int) = GET("$baseUrl/novels?page=$page")
-    override fun popularMangaParse(response: Response): MangasPage { /* ... */ }
-    override fun chapterListParse(response: Response): List<SChapter> { /* ... */ }
-    override fun pageListParse(response: Response): List<Page> {
-        return listOf(Page(0, response.request.url.encodedPath))
-    }
-}
-```
+    override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, "$baseUrl${chapter.url}"))
 
-#### Novel Multisrc Base Classes
-
-For sites using common CMS templates, use these instead of writing from scratch:
-- `LightNovelWPNovel` — for LightNovelWP-based sites (most common)
-- `MadaraNovel` — for Madara-based sites
-- `ReadNovelFull` — for ReadNovelFull-based sites
-- `ReadWN` — for ReadWN-based sites
-
-
-```kotlin
-class site : LightNovelWPNovel(
-    baseUrl = "https://site.com",
-    name = "site",
-    lang = "en",
-) {
     override suspend fun fetchPageText(page: Page): String {
-        val doc = client.newCall(GET(baseUrl + page.url, headers)).execute().asJsoup()
-        doc.select("div.entry-content script").remove()
-        val content = doc.selectFirst("div.entry-content") ?: return ""
-        // Custom decoding logic...
-        return content.html()
+        val document = client.get(page.url, Fetch.DOCUMENT).asJsoup()
+        return document.selectFirst("div.chapter-content")?.html() ?: throw Exception("Chapter content not found")
     }
 }
 ```
 
-#### Setting Alternative Titles
+- Return chapters newest first, like manga sources.
+- Strip scripts, ads and tracking markup from the returned HTML.
+- Images inside the text are kept, use absolute urls for them.
 
-When parsing manga details, if the source provides alternative titles, set them on the `altTitles` property **and** append them to `description` for backward compatibility:
+#### Novel multisrc themes
+
+For sites built on a common CMS, extend one of these instead of writing a source from scratch:
+- `LightNovelWPNovel` for LightNovelWP sites
+- `MadaraNovel` for Madara sites
+- `ReadNovelFull` for ReadNovelFull sites
+- `ReadWN` for ReadWN sites
+
+Override `fetchPageText` only when the theme's default content selector doesn't fit the site.
+
+### Tsundoku model fields
+
+The app reads a few fields the shared models don't have. Set them through these helpers from `keiyoushi.utils`,
+they are ignored by apps that don't support them:
+
+| Helper                                 | Use                                                                     |
+|----------------------------------------|-------------------------------------------------------------------------|
+| `SManga.setAltTitles(titles)`          | Alternative titles of a novel, shown and searched by the app.           |
+| `SChapter.setNumber(number)`           | The chapter's number as the site writes it, e.g. `"12.5"` or `"12-13"`. |
+| `SChapter.setVolume(volume)`           | The volume the chapter belongs to.                                      |
+| `SChapter.setNameWithoutNumber(name)`  | Sets the name without its leading "Chapter N", and the chapter number.  |
 
 ```kotlin
-override fun mangaDetailsParse(response: Response): SManga {
-    val doc = response.asJsoup()
-    return SManga.create().apply {
-        // ... parse other fields ...
-        val altNames = doc.select(".alternative-titles span").map { it.text() }
-        if (altNames.isNotEmpty()) {
-            altTitles = altNames
-            description = buildString {
-                append(description.orEmpty())
-                append("\n\nAlternative Titles:\n")
-                append(altNames.joinToString("\n") { "• $it" })
-            }.trim()
-        }
-    }
+SManga.create().apply {
+    title = dto.title
+    setAltTitles(dto.altNames)
 }
 ```
+
+When a novel has the same chapters in more than one form (web chapters and EPUB volumes, for instance), set
+`scanlator` to tell them apart, so users can hide one of them in the app.
 
 ### Detection
 
-A source is detected as a novel source if:
-1. `Source.isNovelSource` property returns `true`, OR
-2. The source implements the `NovelSource` interface, OR
-3. The source class implements an interface named `eu.kanade.tachiyomi.source.NovelSource` (cross-classloader fallback)
+The app treats a source as a novel source when it implements `NovelSource`.

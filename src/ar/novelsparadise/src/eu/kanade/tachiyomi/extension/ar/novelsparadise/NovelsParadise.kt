@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
@@ -385,7 +386,7 @@ abstract class NovelsParadise : LightNovelWPNovel() {
 
     // ---- content ----------------------------------------------------------
 
-    override suspend fun fetchPageText(page: eu.kanade.tachiyomi.source.model.Page): String {
+    override suspend fun fetchPageText(page: Page): String {
         val html = client.newCall(Request.Builder().url(baseUrl + page.url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()).execute().body.string()
         val doc = Jsoup.parse(html)
         doc.select("script, style, ins, iframe, .ads, .adsbygoogle, .advertisement, .ad-unit, nav, footer, header").remove()
