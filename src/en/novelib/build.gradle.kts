@@ -5,8 +5,8 @@ plugins {
 }
 
 keiyoushi {
-    name = "NovelLib"
-    versionCode = 3
+    name = "Novelib"
+    versionCode = 4
     contentWarning = ContentWarning.SAFE
     theme = "fictioneer"
 
