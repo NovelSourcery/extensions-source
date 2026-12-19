@@ -5,6 +5,7 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
@@ -274,6 +275,10 @@ abstract class WtrLab :
         val glossaries = try {
             client.get("$baseUrl/api/v2/reader/terms/$rawId.json", headers, Fetch.XHR).parseAs<TermsResponse>().glossaries
         } catch (e: IOException) {
+            Log.w(TAG, "applyGlossary failed: ${e.message}")
+            return paragraphs
+        } catch (e: HttpException) {
+            // Novels without a glossary answer 404.
             Log.w(TAG, "applyGlossary failed: ${e.message}")
             return paragraphs
         }
@@ -1289,7 +1294,7 @@ abstract class WtrLab :
             title = "Translation Mode"
             entries = arrayOf("Raw (No Translation)", "Web+ (Google Translate with glossary)", "Web (Google Translate)", "AI Translation")
             entryValues = arrayOf("raw", "webplus", "web", "ai")
-            summary = "Raw: original-language text, no translation. Web: Google Translate. Web+: Google Translate, with names taken from the novel's glossary. AI: WTR-LAB's AI translation, some chapters need a login or an unlock."
+            summary = "Raw: original-language text, no translation. Web: Google Translate. Web+: Google Translate, with names taken from the novel's glossary (English only). AI: WTR-LAB's AI translation, some chapters need a login or an unlock."
             setDefaultValue("ai")
         }.also(screen::addPreference)
 
