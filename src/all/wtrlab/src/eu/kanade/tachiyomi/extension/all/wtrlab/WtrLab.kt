@@ -5,6 +5,7 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.Filter
@@ -42,6 +43,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -55,9 +57,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import uy.kohesive.injekt.api.get
+import java.io.IOException
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -204,11 +206,7 @@ abstract class WtrLab :
 
         val ciphertextWithTag = ciphertext + tag
 
-        val encryptionKey = getDecryptionKey()
-        if (encryptionKey.isEmpty()) {
-            throw Exception("Decryption key not configured. Please set it in extension settings.")
-        }
-        val keyBytes = encryptionKey.toByteArray().copyOf(32)
+        val keyBytes = getDecryptionKey().toByteArray().copyOf(32)
         val key = SecretKeySpec(keyBytes, "AES")
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -222,34 +220,35 @@ abstract class WtrLab :
         return rawArray
     }
 
-    private suspend fun translateWithGoogle(paragraphs: List<String>): String {
-        val apiKey = getGoogleApiKey()
-        if (apiKey.isEmpty()) {
-            return paragraphs.joinToString("") { "<p>$it</p>" }
+    /** Returns one translated string per paragraph. Throws rather than handing back untranslated text. */
+    private suspend fun translateWithGoogle(paragraphs: List<String>): List<String> {
+        val chunks = mutableListOf<MutableList<String>>()
+        var chunkLength = 0
+        paragraphs.forEach { paragraph ->
+            if (chunks.isEmpty() || chunkLength + paragraph.length > GOOGLE_CHUNK_LENGTH) {
+                chunks.add(mutableListOf())
+                chunkLength = 0
+            }
+            chunks.last().add(paragraph)
+            chunkLength += paragraph.length
         }
+        return chunks.flatMap { translateChunk(it) }
+    }
 
-        val formattedParagraphs = paragraphs.mapIndexed { index, text ->
-            "<a i=$index>$text</a>"
-        }
-
-        val innerArray = buildJsonArray {
+    private suspend fun translateChunk(paragraphs: List<String>): List<String> {
+        val body = buildJsonArray {
             add(
                 buildJsonArray {
-                    formattedParagraphs.forEach { add(it) }
+                    add(buildJsonArray { paragraphs.forEach { add(it) } })
+                    add("zh-CN")
+                    add(lang)
                 },
             )
-            add("auto")
-            add(lang)
-        }
-        val fullBody = buildJsonArray {
-            add(innerArray)
             add("te_lib")
         }
-        val bodyString = json.encodeToString(JsonArray.serializer(), fullBody)
-        Log.d("WtrLab", "req body content: ${bodyString.take(1000)}")
 
         val translateHeaders = Headers.Builder()
-            .add("X-Goog-Api-Key", apiKey)
+            .add("X-Goog-Api-Key", getGoogleApiKey())
             .add("Origin", "https://wtr-lab.com")
             .add("Referer", "https://wtr-lab.com/")
             .build()
@@ -258,37 +257,42 @@ abstract class WtrLab :
             "https://translate-pa.googleapis.com/v1/translateHtml",
             translateHeaders,
             Fetch.XHR,
-            bodyString.toRequestBody("application/json+protobuf".toMediaType()),
+            body.toString().toRequestBody("application/json+protobuf".toMediaType()),
             ensureSuccess = false,
         )
         if (!response.isSuccessful) {
-            return paragraphs.joinToString("") { "<p>$it</p>" }
+            response.close()
+            throw Exception("Google Translate failed: HTTP error ${response.code}")
         }
 
-        val responseBody = response.body.string()
-        Log.d("WtrLab", "Google Translate Response: $responseBody")
+        val translated = response.parseAs<JsonArray>()[0].jsonArray.map { it.jsonPrimitive.content }
+        if (translated.size != paragraphs.size) throw Exception("Google Translate returned an incomplete chapter")
+        return translated
+    }
 
-        return try {
-            val jsonResponse = json.parseToJsonElement(responseBody).jsonArray
-
-            if (jsonResponse.isEmpty()) {
-                throw Exception("Empty response from Google Translate")
+    /** Web+ is Web with the novel's glossary applied, which keeps names consistent. */
+    private suspend fun applyGlossary(rawId: Int, paragraphs: List<String>): List<String> {
+        val glossaries = try {
+            client.get("$baseUrl/api/v2/reader/terms/$rawId.json", headers, Fetch.XHR).parseAs<TermsResponse>().glossaries
+        } catch (e: IOException) {
+            Log.w(TAG, "applyGlossary failed: ${e.message}")
+            return paragraphs
+        } catch (e: HttpException) {
+            // Novels without a glossary answer 404.
+            Log.w(TAG, "applyGlossary failed: ${e.message}")
+            return paragraphs
+        }
+        val text = paragraphs.joinToString("\n")
+        // A term is [[translations], "raw|variant", ...], where "_" stands for a name separator.
+        val terms = glossaries.flatMap { it.data.terms }
+            .flatMap { term ->
+                val translation = term[0].jsonArray.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+                term[1].jsonPrimitive.content.split("|").map { it.trim().replace('_', '·') to translation }
             }
-
-            val innerArray = jsonResponse[0]
-            if (innerArray !is JsonArray || innerArray.isEmpty()) {
-                throw Exception("Invalid response structure: expected array inside array")
-            }
-
-            // Each element is a string like "<a i=N>translated text</a>"
-            val translatedParagraphs = innerArray.mapNotNull { element ->
-                element.jsonPrimitive.contentOrNull?.trim()
-            }.filter { it.isNotEmpty() }
-
-            translatedParagraphs.joinToString("") { "<p>$it</p>" }
-        } catch (e: Exception) {
-            Log.e("WtrLab", "Failed to parse Google Translate response: ${e.message}", e)
-            paragraphs.joinToString("") { "<p>$it</p>" }
+            .filter { (raw, translation) -> raw.isNotEmpty() && translation.isNotBlank() && raw in text }
+            .sortedByDescending { it.first.length }
+        return paragraphs.map { paragraph ->
+            terms.fold(paragraph) { acc, (raw, translation) -> acc.replace(raw, " $translation ") }
         }
     }
 
@@ -300,16 +304,7 @@ abstract class WtrLab :
         val rawId = match.groupValues[1].toInt()
         val chapterNo = match.groupValues[2].toInt()
 
-        var translationMode = getTranslationMode()
-
-        var apiTranslateParam = when (translationMode) {
-            "ai" -> "ai"
-            "web" -> "web"
-            "raw" -> "web"
-            "webplus" -> "webplus"
-            else -> "ai"
-        }
-
+        val translationMode = getTranslationMode()
         val chapterId = chapterIdFor(rawId, chapterNo)
 
         // reader/get now only returns a signed content_url; the chapter payload is behind it.
@@ -334,39 +329,31 @@ abstract class WtrLab :
             return client.get("$baseUrl$contentUrl", headers, Fetch.XHR, ensureSuccess = false)
         }
 
-        var response = fetchReader(apiTranslateParam)
-        var responseBody = response.body.string()
-
-        if (apiTranslateParam == "ai") {
-            val isFailure = !response.isSuccessful || try {
-                val j = json.parseToJsonElement(responseBody).jsonObject
-                j["success"]?.jsonPrimitive?.content != "true" && j["success"]?.jsonPrimitive?.contentOrNull?.toBoolean() != true
-            } catch (e: Exception) {
-                true
-            }
-
-            if (isFailure) {
-                translationMode = "raw"
-                apiTranslateParam = "web"
-                response = fetchReader(apiTranslateParam)
-                responseBody = response.body.string()
+        suspend fun fetchResult(mode: String): JsonObject {
+            val response = fetchReader(mode)
+            val responseBody = response.body.string()
+            return try {
+                json.parseToJsonElement(responseBody).jsonObject
+            } catch (_: Exception) {
+                throw Exception("API request failed: HTTP error ${response.code}")
             }
         }
 
-        if (!response.isSuccessful) {
-            throw Exception("API request failed: ${response.code} ${response.message}")
+        // Web and Web+ return the same encrypted raw text, the site translates it in the browser.
+        val jsonResult = fetchResult(if (translationMode == "raw") "web" else translationMode)
+
+        if (jsonResult["success"]?.jsonPrimitive?.booleanOrNull != true) {
+            if (jsonResult["requireTurnstile"]?.jsonPrimitive?.booleanOrNull == true) throw Exception(CAPTCHA_REQUIRED)
+            LOCK_ERRORS[jsonResult["code"]?.jsonPrimitive?.contentOrNull]?.let { throw Exception(it) }
+            val error = listOf("error", "message", "code").firstNotNullOfOrNull { jsonResult[it]?.jsonPrimitive?.contentOrNull }
+            throw Exception("API returned error: ${error ?: "Unknown error"}")
         }
 
-        val jsonResult = json.parseToJsonElement(responseBody).jsonObject
-
-        if (jsonResult["success"]?.jsonPrimitive?.content != "true" && jsonResult["success"]?.jsonPrimitive?.contentOrNull?.toBoolean() != true) {
-            val error = jsonResult["error"]?.jsonPrimitive?.contentOrNull ?: "Unknown error"
-            throw Exception("API returned error: $error")
+        val dataObj = (jsonResult["data"] as? JsonObject)?.get("data") as? JsonObject
+        if (dataObj == null) {
+            val pending = (jsonResult["tasks"] as? JsonArray).orEmpty().isNotEmpty()
+            throw Exception(if (pending) "WTR-LAB is still translating this chapter, try again later" else "Could not find chapter data in API response")
         }
-
-        val dataObj = jsonResult["data"]?.jsonObject
-            ?.get("data")?.jsonObject
-            ?: throw Exception("Could not find chapter data in API response")
 
         val body = dataObj["body"]
             ?: throw Exception("Could not find chapter content in API response")
@@ -390,42 +377,20 @@ abstract class WtrLab :
             }
         }
 
-        // Replace [image] tags with actual <img> elements
-        var imageIndex = 0
-        val processedParagraphs = paragraphs.map { paragraph ->
-            if (paragraph == "[image]" && imageIndex < imageUrls.size) {
-                val url = imageUrls[imageIndex++]
-                "<img src=\"$url\" />"
-            } else {
-                "<p>$paragraph</p>"
+        val textParagraphs = paragraphs.filter { it != "[image]" }
+        val texts = when (translationMode) {
+            "web" -> translateWithGoogle(textParagraphs)
+            // Glossary translations are English only.
+            "webplus" -> translateWithGoogle(if (lang == "en") applyGlossary(rawId, textParagraphs) else textParagraphs)
+            else -> textParagraphs
+        }.iterator()
+        val images = imageUrls.iterator()
+        val htmlContent = paragraphs.joinToString("") { paragraph ->
+            when {
+                paragraph != "[image]" -> "<p>${texts.next()}</p>"
+                images.hasNext() -> "<img src=\"${images.next()}\" />"
+                else -> ""
             }
-        }
-
-        val htmlContent = when (translationMode) {
-            "web" -> {
-                // Translate text paragraphs, then re-insert images at original positions
-                val textParagraphs = paragraphs.filter { it != "[image]" }
-                val translatedHtml = translateWithGoogle(textParagraphs)
-                if (imageUrls.isEmpty()) {
-                    translatedHtml
-                } else {
-                    // Parse translated paragraphs back and interleave with images
-                    val translatedParts = Jsoup.parse(translatedHtml).select("p, a").map { it.outerHtml() }
-                    var textIdx = 0
-                    var imgIdx = 0
-                    paragraphs.joinToString("") { paragraph ->
-                        if (paragraph == "[image]" && imgIdx < imageUrls.size) {
-                            "<img src=\"${imageUrls[imgIdx++]}\" />"
-                        } else if (textIdx < translatedParts.size) {
-                            translatedParts[textIdx++]
-                        } else {
-                            "<p>$paragraph</p>"
-                        }
-                    }
-                }
-            }
-
-            else -> processedParagraphs.joinToString("")
         }
 
         if (translationMode == "ai") {
@@ -864,6 +829,7 @@ abstract class WtrLab :
             ?: return emptyList()
 
         val rawId = urlMatch.groupValues[1].toInt()
+        preferences.edit().putString("$SLUG_PREFIX$rawId", urlMatch.groupValues[2].substringBefore('?')).apply()
         val chapterCount = extractChapterCount(doc)
 
         if (chapterCount == 0) return emptyList()
@@ -969,10 +935,13 @@ abstract class WtrLab :
     /**
      * [SChapter.url] is "<raw id>/<chapter number>". Chapters stored before that keep their full
      * /<lang>/novel/<raw id>/chapter-<n> path, see [keepStoredUrls].
+     * The site redirects to the novel page when the slug is missing, but accepts any value for it.
      */
     private fun chapterSitePath(stored: String): String {
-        val match = compactChapterRegex.matchEntire(stored) ?: return stored
-        return "/$lang/novel/${match.groupValues[1]}/chapter-${match.groupValues[2]}"
+        val match = compactChapterRegex.matchEntire(stored) ?: sluglessChapterRegex.matchEntire(stored) ?: return stored
+        val (rawId, order) = match.destructured
+        val slug = preferences.getString("$SLUG_PREFIX$rawId", null) ?: "-"
+        return "/$lang/novel/$rawId/$slug/chapter-$order"
     }
 
     // Reusing the stored url makes the app update existing chapters in place, keeping their history.
@@ -986,8 +955,8 @@ abstract class WtrLab :
     }
 
     private fun getTranslationMode() = preferences.getString(TRANSLATION_MODE_KEY, "ai") ?: "ai"
-    private fun getDecryptionKey() = preferences.getString(DECRYPTION_KEY, "") ?: ""
-    private fun getGoogleApiKey() = preferences.getString(GOOGLE_API_KEY, "") ?: ""
+    private fun getDecryptionKey() = preferences.getString(DECRYPTION_KEY, null).orEmpty().ifBlank { DEFAULT_DECRYPTION_KEY }
+    private fun getGoogleApiKey() = preferences.getString(GOOGLE_API_KEY, null).orEmpty().ifBlank { DEFAULT_GOOGLE_API_KEY }
 
     // ======================== Tracking (KeiSourceTracker) ========================
 
@@ -1024,6 +993,15 @@ abstract class WtrLab :
     private class ReaderResponse(
         @SerialName("content_url") val contentUrl: String? = null,
     )
+
+    @Serializable
+    private class TermsResponse(val glossaries: List<Glossary>)
+
+    @Serializable
+    private class Glossary(val data: GlossaryData)
+
+    @Serializable
+    private class GlossaryData(val terms: List<JsonArray> = emptyList())
 
     @Serializable
     private class FolderRequestBody(val sid: Int, val raw_id: Int, val folder: Int)
@@ -1314,28 +1292,28 @@ abstract class WtrLab :
         ListPreference(screen.context).apply {
             key = TRANSLATION_MODE_KEY
             title = "Translation Mode"
-            entries = arrayOf("Raw (No Translation)", "Web+ (Translated)", "Web (Google Translate)", "AI Translation")
+            entries = arrayOf("Raw (No Translation)", "Web+ (Google Translate with glossary)", "Web (Google Translate)", "AI Translation")
             entryValues = arrayOf("raw", "webplus", "web", "ai")
-            summary = "Raw: Decrypted original-language text, no translation (requires Decryption Key). Web+: same decryption, already translated server-side. Web: decrypted raw text, then Google Translate (requires API key). AI: Server-side AI translation."
+            summary = "Raw: original-language text, no translation. Web: Google Translate. Web+: Google Translate, with names taken from the novel's glossary (English only). AI: WTR-LAB's AI translation, some chapters need a login or an unlock."
             setDefaultValue("ai")
         }.also(screen::addPreference)
 
         androidx.preference.EditTextPreference(screen.context).apply {
             key = DECRYPTION_KEY
             title = "Decryption Key"
-            summary = "Required for Raw/Web modes. Enter the AES encryption key."
+            summary = "Used by the Raw, Web and Web+ modes. Enter the AES encryption key."
             dialogTitle = "Decryption Key"
             dialogMessage = "Enter the 32-character decryption key for encrypted content."
-            setDefaultValue("IJAFUUxjM25hyzL2AZrn0wl7cESED6Ru")
+            setDefaultValue(DEFAULT_DECRYPTION_KEY)
         }.also(screen::addPreference)
 
         androidx.preference.EditTextPreference(screen.context).apply {
             key = GOOGLE_API_KEY
             title = "Google API Key"
-            summary = "Optional. Google Translate API key for future use."
+            summary = "Used by the Web and Web+ modes."
             dialogTitle = "Google API Key"
             dialogMessage = "Enter your Google Translate API key."
-            setDefaultValue("AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520")
+            setDefaultValue(DEFAULT_GOOGLE_API_KEY)
         }.also(screen::addPreference)
 
         SwitchPreferenceCompat(screen.context).apply {
@@ -1412,6 +1390,7 @@ abstract class WtrLab :
 
     companion object {
         private val compactChapterRegex = Regex("""(\d+)/(\d+)""")
+        private val sluglessChapterRegex = Regex("""/[^/]+/(?:serie-|novel/)(\d+)/chapter-(\d+)""")
         private val fullChapterRegex = Regex("""(?:serie-|novel/)(\d+)/(?:[^/]+/)?chapter-(\d+)""")
         private const val TAG = "WtrLab"
         private const val CHAPTER_BATCH = 250
@@ -1434,12 +1413,23 @@ abstract class WtrLab :
 private const val TRANSLATION_MODE_KEY = "translationMode"
 private const val DECRYPTION_KEY = "decryptionKey"
 private const val GOOGLE_API_KEY = "googleApiKey"
+private const val DEFAULT_DECRYPTION_KEY = "IJAFUUxjM25hyzL2AZrn0wl7cESED6Ru"
+private const val DEFAULT_GOOGLE_API_KEY = "AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520"
+
+// Google answers 429 to a single request somewhere above 15,000 characters.
+private const val GOOGLE_CHUNK_LENGTH = 5000
+private val LOCK_ERRORS = mapOf(
+    "CHAPTER_LOCKED" to "AI translation of this chapter is locked, unlock it in WebView or switch to Web+ in the extension settings",
+    "1401" to "AI translation of this chapter needs a login, log in through WebView or switch to Web+ in the extension settings",
+)
+private const val CAPTCHA_REQUIRED = "WTR-LAB wants a captcha, open the chapter in WebView and solve it"
 private const val TAX_BUILD_KEY = "taxonomyBuildId"
 private const val TAX_TAGS_KEY = "taxonomyTags"
 private const val TAX_GENRES_KEY = "taxonomyGenres"
 private const val CLEAR_TAX_KEY = "clearTaxonomyCache"
 private const val PREF_ENABLE_TRACKING = "pref_enable_tracking"
 private const val SID_PREFIX = "serieId_"
+private const val SLUG_PREFIX = "slug_"
 
 private const val PREF_FOLDER_READING = "pref_folder_reading"
 private const val PREF_FOLDER_COMPLETED = "pref_folder_completed"
