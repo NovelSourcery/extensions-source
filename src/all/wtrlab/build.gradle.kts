@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "WTR-LAB"
-    versionCode = 19
+    versionCode = 20
     contentWarning = ContentWarning.SAFE
 
     source {
