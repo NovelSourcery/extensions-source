@@ -48,7 +48,7 @@ private fun Element.isHeading() = tagName().length == 2 && tagName()[0] == 'h' &
 
 private fun Element.isEmpty() = text().isBlank() && selectFirst("img") == null
 
-private fun String.urlDecoded(): String = java.net.URLDecoder.decode(this, "UTF-8")
+private fun String.urlDecoded(): String = java.net.URLDecoder.decode(replace("+", "%2B"), "UTF-8")
 
 /** The markup from [start] up to, not including, [end]. */
 fun sliceBetween(start: Element, end: Element?): String {

@@ -115,7 +115,7 @@ abstract class Gutenberg :
                 .field("Reading level", values("Reading Level").firstOrNull())
                 .separator()
                 // The summary's "read more" toggle hides the rest in a span that is still in the page.
-                .description(document.selectFirst(".summary-text-container")?.apply { select("input, label").remove() }?.text())
+                .description(document.selectFirst(".summary-text-container")?.clone()?.apply { select("input, label").remove() }?.text())
                 .build(),
         ).apply {
             setAltTitles((values("Alternate Title") + values("Uniform Title")).distinct())
