@@ -96,11 +96,12 @@ abstract class DeroxZone :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
+        if (!fetchDetails && !fetchChapters) return SMangaUpdate(manga, chapters)
         val series = fetchSeries(manga.url)
         val hideLocked = preferences.getBoolean(HIDE_LOCKED_PREF, true)
         return SMangaUpdate(
             if (fetchDetails) series.toSManga() else manga,
-            series.lastChapters.filterNot { hideLocked && it.isLocked }.map { it.toSChapter(manga.url) },
+            if (fetchChapters) series.lastChapters.filterNot { hideLocked && it.isLocked }.map { it.toSChapter(manga.url) } else chapters,
         )
     }
 
