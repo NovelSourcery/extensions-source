@@ -145,6 +145,7 @@ abstract class OpenChapter :
         // Images inside an EPUB can't be loaded by the reader, so the text-only copy is preferred.
         val options = book.select(".format-dropdown .option[data-url]").associate { it.attr("data-value") to it.attr("data-url") }
         val epub = options["epub"] ?: options["epub (images)"] ?: return emptyList()
+        if (!epub.toHttpUrl().host.endsWith(".${baseUrl.toHttpUrl().host}")) throw Exception("Unexpected EPUB host in $epub")
 
         val zip = client.zipDirectory(epub)
         val opfPath = zip.readXml(epub, "META-INF/container.xml").selectFirst("rootfile")!!.attr("full-path")

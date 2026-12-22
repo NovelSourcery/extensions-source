@@ -48,14 +48,17 @@ fun Document.epubChapters(spine: List<String>, base: String): List<TocChapter> {
     }
     selectFirst("navMap")?.select("> navPoint")?.map(::parse)?.forEach { flatten(it, null, null) }
 
-    val chapters = entries.filterNot { it.second.substringAfter('#', "").startsWith("pg-") }
-    return chapters.mapIndexed { index, (name, src) ->
+    val chapters = entries.withIndex().filter { (_, entry) ->
+        !entry.second.substringAfter('#', "").startsWith("pg-") && entry.second.substringBefore('#') in spine
+    }
+    return chapters.mapIndexed { index, (position, entry) ->
+        val (name, src) = entry
         val (file, anchor) = src.split('#', limit = 2).let { it[0] to it.getOrNull(1) }
-        val next = entries.getOrNull(entries.indexOfFirst { it.second == src } + 1)?.second
+        val next = entries.getOrNull(position + 1)?.second
         // An entry outside the spine (the license) ends the book.
         val nextFile = next?.substringBefore('#')?.takeIf { it in spine }
         val nextAnchor = next?.takeIf { nextFile != null }?.substringAfter('#', "")?.ifEmpty { null }
-        val from = spine.indexOf(file).coerceAtLeast(0)
+        val from = spine.indexOf(file)
         val to = when {
             nextFile == null -> spine.lastIndex
             nextAnchor == null -> spine.indexOf(nextFile) - 1
