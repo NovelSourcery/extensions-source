@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.KeiSourceTracker
 import keiyoushi.source.model.MangasPage
@@ -29,6 +30,7 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
 
 /** Novels of sites on the Vine Next.js CMS, the novel side of keiyoushi's `vinetheme`. */
@@ -39,6 +41,8 @@ abstract class VineNovel :
     KeiSourceTracker {
 
     private val preferences by getPreferencesLazy()
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3)
 
     private val rscHeaders: Headers get() = headersBuilder().set("rsc", "1").build()
 
@@ -93,7 +97,8 @@ abstract class VineNovel :
                 async {
                     getRsc(detailsUrl(slug).newBuilder().addQueryParameter("page", page.toString()).build())
                         .extractNextJsRsc<DetailDto>(DetailDto::nextJsFilter)
-                        ?.chapters.orEmpty()
+                        ?.chapters
+                        ?: throw Exception("Chapter page $page not found")
                 }
             }.awaitAll().flatten()
         }
@@ -200,7 +205,8 @@ abstract class VineNovel :
             val body = client.get(current.newBuilder().addQueryParameter("_rsc", null).build(), rscHeaders, Fetch.XHR)
                 .use { it.body.string() }
             val target = REDIRECT_REGEX.find(body)?.groupValues?.get(1) ?: return body
-            current = current.resolve(target)!!.newBuilder().encodedQuery(current.encodedQuery).build()
+            val next = current.resolve(target)?.takeIf { it.host == current.host } ?: throw Exception("Unexpected redirect to $target")
+            current = next.newBuilder().encodedQuery(current.encodedQuery).build()
         }
         throw Exception("Too many redirects")
     }
