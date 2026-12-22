@@ -96,7 +96,7 @@ abstract class Asianfanfics :
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         return SMangaUpdate(
             if (fetchDetails) parseDetails(document, manga) else manga,
-            parseChapters(document),
+            if (fetchChapters) parseChapters(document) else chapters,
         )
     }
 
@@ -139,7 +139,9 @@ abstract class Asianfanfics :
     override suspend fun fetchPageText(page: Page): String {
         val body = client.get(page.url, Fetch.DOCUMENT).asJsoup().selectFirst("#bodyText")
             ?: throw Exception("Chapter not found")
-        body.selectFirst("[hx-get^=/htmx/chapter/]")?.let { return fetchFragment(it, page.url) }
+        body.selectFirst("[hx-get^=/htmx/chapter/]")?.let {
+            return fetchFragment(it, page.url) ?: throw Exception("Chapter text not found")
+        }
 
         // Members-, subscribers- and friends-only chapters show a notice and sometimes a public teaser.
         val notice = body.selectFirst("div.border-dashed:not(#content-load-error)")?.text()
@@ -153,10 +155,10 @@ abstract class Asianfanfics :
         }
     }
 
-    private suspend fun fetchFragment(trigger: Element, referer: String): String {
+    private suspend fun fetchFragment(trigger: Element, referer: String): String? {
         val content = client.get(trigger.absUrl("hx-get"), Fetch.XHR.from(referer)).asJsoup()
-            .selectFirst("#user-submitted-body") ?: return ""
-        content.select("script, style, link, meta, iframe, object, embed, form").remove()
+            .selectFirst("#user-submitted-body") ?: return null
+        content.select("script, style, link, meta, iframe, object, embed, form, svg, math").remove()
         content.select("*").forEach { element ->
             element.attributes().asList()
                 .filter { it.key == "style" || it.key.startsWith("on") || it.value.trim().startsWith("javascript:", ignoreCase = true) }
