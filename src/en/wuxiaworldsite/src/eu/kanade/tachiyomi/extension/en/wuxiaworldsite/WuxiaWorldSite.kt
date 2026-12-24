@@ -1,150 +1,139 @@
 package eu.kanade.tachiyomi.novelextension.en.wuxiaworldsite
 
-import eu.kanade.tachiyomi.multisrc.madaranovel.MadaraNovel
-import eu.kanade.tachiyomi.source.model.Filter
+import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
-import keiyoushi.network.DEFAULT_CACHE_CONTROL
+import keiyoushi.network.Fetch
+import keiyoushi.network.get
+import keiyoushi.network.rateLimit
+import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.MarkdownDescription
+import keiyoushi.utils.asJsoup
+import keiyoushi.utils.extractNextJs
+import keiyoushi.utils.firstInstanceOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
+import okhttp3.OkHttpClient
+import org.jsoup.nodes.Document
+import kotlin.time.Duration.Companion.seconds
 
 @Source
-abstract class WuxiaWorldSite : MadaraNovel() {
-    override val useNewChapterEndpointDefault = true
+abstract class WuxiaWorldSite :
+    KeiSource(),
+    NovelSource {
 
-    override fun buildSearchMangaRequest(page: Int, query: String, filters: FilterList): Request {
-        val url = baseUrl.toHttpUrl().newBuilder().apply {
-            addQueryParameter("s", query)
-            addQueryParameter("post_type", "wp-manga")
+    override fun OkHttpClient.Builder.configureClient() = rateLimit(permits = 4, period = 1.seconds)
 
-            filters.forEach { filter ->
-                when (filter) {
-                    is GenreFilter -> {
-                        filter.state.forEachIndexed { index, genre ->
-                            if (genre.state) {
-                                addQueryParameter("genre[$index]", genre.id)
-                            }
-                        }
-                    }
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchNovels(page, "", FilterList())
 
-                    is StatusFilter -> {
-                        val status = filter.toUriPart()
-                        if (status.isNotEmpty()) {
-                            addQueryParameter("status[]", status)
-                        }
-                    }
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
+        val result = client.get("$baseUrl/latest-updates?page=$page", headers, Fetch.DOCUMENT).asJsoup()
+            .extractNextJs<UpdateListDto>() ?: throw Exception("Latest updates not found")
+        return MangasPage(result.updates.map { it.novel.toSManga(baseUrl) }.distinctBy { it.url }, page < result.totalPages)
+    }
 
-                    is SortFilter -> {
-                        val sort = filter.toUriPart()
-                        if (sort.isNotEmpty()) {
-                            addQueryParameter("m_orderby", sort)
-                        }
-                    }
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = fetchNovels(page, query.trim(), filters)
 
-                    is GenreConditionFilter -> {
-                        if (filter.state == 1) {
-                            addQueryParameter("op", "1")
-                        }
-                    }
-
-                    else -> {}
-                }
+    private suspend fun fetchNovels(page: Int, query: String, filters: FilterList): MangasPage {
+        val url = "$baseUrl/novels-list".toHttpUrl().newBuilder().apply {
+            val (sortBy, sortOrder) = filters.firstInstanceOrNull<SortFilter>()?.selected ?: ("rating" to "desc")
+            addQueryParameter("sortBy", sortBy)
+            addQueryParameter("sortOrder", sortOrder)
+            filters.filterIsInstance<CheckBoxGroup>().forEach { group ->
+                val selected = group.state.filter { it.state }.joinToString(",") { it.value }
+                if (selected.isNotEmpty()) addQueryParameter(group.parameter, selected)
             }
+            if (query.isNotEmpty()) addQueryParameter("search", query)
+            addQueryParameter("page", page.toString())
         }.build()
-
-        val finalUrl = if (page > 1) {
-            "$baseUrl/page/$page/?${url.query}"
-        } else {
-            url.toString()
-        }
-
-        return Request.Builder().url(finalUrl).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
+        val result = client.get(url, headers, Fetch.DOCUMENT).asJsoup().extractNextJs<NovelListDto>()
+            ?: throw Exception("Novel list not found")
+        return MangasPage(result.novels.map { it.toSManga(baseUrl) }, page < result.totalPages)
     }
 
     override fun getFilterList(data: JsonElement?) = FilterList(
-        GenreFilter(),
-        GenreConditionFilter(),
-        StatusFilter(),
         SortFilter(),
+        StatusFilter(),
+        TypeFilter(),
+        OriginFilter(),
+        GenreFilter(),
     )
 
-    private class GenreFilter :
-        Filter.Group<Genre>(
-            "Genre",
-            listOf(
-                Genre("Action", "action"),
-                Genre("Adult", "adult"),
-                Genre("Adventure", "adventure"),
-                Genre("Comedy", "comedy"),
-                Genre("Drama", "drama"),
-                Genre("Ecchi", "ecchi"),
-                Genre("Fan-Fiction", "fan-fiction"),
-                Genre("Fantasy", "fantasy"),
-                Genre("Gender Bender", "gender-bender"),
-                Genre("Harem", "harem"),
-                Genre("Historical", "historical"),
-                Genre("Horror", "horror"),
-                Genre("Josei", "josei"),
-                Genre("Martial Arts", "martial-arts"),
-                Genre("Mature", "mature"),
-                Genre("Mecha", "mecha"),
-                Genre("Mystery", "mystery"),
-                Genre("Psychological", "psychological"),
-                Genre("Romance", "romance"),
-                Genre("School Life", "school-life"),
-                Genre("Sci-fi", "sci-fi"),
-                Genre("Seinen", "seinen"),
-                Genre("Shoujo", "shoujo"),
-                Genre("Shounen", "shounen"),
-                Genre("Slice of Life", "slice-of-life"),
-                Genre("Smut", "smut"),
-                Genre("Sports", "sports"),
-                Genre("Supernatural", "supernatural"),
-                Genre("Tragedy", "tragedy"),
-                Genre("Wuxia", "wuxia"),
-                Genre("Xianxia", "xianxia"),
-                Genre("Xuanhuan", "xuanhuan"),
-                Genre("Yaoi", "yaoi"),
-                Genre("Yuri", "yuri"),
-            ),
-        )
+    override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host != baseUrl.toHttpUrl().host || url.pathSegments.firstOrNull() != "novel") return null
+        val slug = url.pathSegments.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return null
+        return fetchDetails(slug)
+    }
 
-    private class Genre(name: String, val id: String) : Filter.CheckBox(name)
+    override fun getMangaUrl(manga: SManga): String = "$baseUrl/novel/${manga.slug()}"
 
-    private class GenreConditionFilter :
-        Filter.Select<String>(
-            "Genre Condition",
-            arrayOf("OR (having one of selected)", "AND (having all selected)"),
-        )
+    override fun getChapterUrl(chapter: SChapter): String = baseUrl + chapter.url.trimEnd('/')
 
-    private class StatusFilter :
-        Filter.Select<String>(
-            "Status",
-            arrayOf("All", "OnGoing", "Completed", "Canceled", "On Hold"),
-        ) {
-        fun toUriPart() = when (state) {
-            1 -> "on-going"
-            2 -> "end"
-            3 -> "canceled"
-            4 -> "on-hold"
-            else -> ""
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate = coroutineScope {
+        val slug = manga.slug()
+        val details = async { if (fetchDetails) fetchDetails(slug) else manga }
+        val chapterList = async { if (fetchChapters) fetchChapters(slug) else chapters }
+        SMangaUpdate(details.await(), chapterList.await())
+    }
+
+    private suspend fun fetchDetails(slug: String): SManga = parseDetails(client.get("$baseUrl/novel/$slug", headers, Fetch.DOCUMENT).asJsoup(), slug)
+
+    private fun parseDetails(document: Document, slug: String): SManga = SManga.create().apply {
+        url = "$slug/"
+        initialized = true
+        title = document.selectFirst("h1")!!.text()
+        author = document.select("a[href*=\"/novels-list?author=\"]").eachText().distinct().joinToString().ifEmpty { null }
+        genre = document.select("a[href*=\"/novels-list?genre=\"]").eachText().distinct().joinToString().ifEmpty { null }
+        thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")?.let { coverUrl(baseUrl, it) }
+        description = MarkdownDescription.Builder()
+            .description(document.extractNextJs<SynopsisDto>()?.description)
+            .build()
+        status = when (document.selectFirst("span[data-slot=badge]")?.text()?.lowercase()) {
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
-    private class SortFilter :
-        Filter.Select<String>(
-            "Order by",
-            arrayOf("Relevance", "Latest", "A-Z", "Rating", "Trending", "Most Views", "New"),
-        ) {
-        fun toUriPart() = when (state) {
-            1 -> "latest"
-            2 -> "alphabet"
-            3 -> "rating"
-            4 -> "trending"
-            5 -> "views"
-            6 -> "new-manga"
-            else -> ""
+    private suspend fun fetchChapters(slug: String): List<SChapter> = coroutineScope {
+        val first = fetchChapterPage(slug, 1)
+        val rest = (2..first.totalPages).chunked(CHAPTER_PARALLELISM).flatMap { pages ->
+            pages.map { async { fetchChapterPage(slug, it) } }.awaitAll()
         }
+        (listOf(first) + rest).flatMap { it.chapters }.map { it.toSChapter(slug) }.asReversed()
+    }
+
+    private suspend fun fetchChapterPage(slug: String, page: Int): ChapterListDto = client.get("$baseUrl/novel/$slug/chapters?page=$page", headers, Fetch.DOCUMENT).asJsoup()
+        .extractNextJs<ChapterListDto>() ?: throw Exception("Chapter list not found")
+
+    override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, getChapterUrl(chapter)))
+
+    override suspend fun fetchPageText(page: Page): String {
+        val content = client.get(page.url, headers, Fetch.DOCUMENT).asJsoup().selectFirst("div.content-rendered")
+            ?: throw Exception("Chapter content not found")
+        content.select("script, style, noscript, ins, iframe, button, form").remove()
+        return content.html()
+    }
+
+    private fun SManga.slug(): String = url.trim('/').substringAfterLast('/')
+
+    companion object {
+        private const val CHAPTER_PARALLELISM = 4
     }
 }

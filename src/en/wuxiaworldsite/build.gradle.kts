@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "WuxiaWorld.Site"
-    versionCode = 3
-    contentWarning = ContentWarning.SAFE
-    theme = "madaranovel"
+    versionCode = 15
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "en"
@@ -16,7 +15,6 @@ keiyoushi {
     }
 
     deeplink {
-        host("wuxiaworld.site")
         path("/novel/..*")
     }
 }
