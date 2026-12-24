@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "WuxiaWorld.Site"
     versionCode = 15
-    contentWarning = ContentWarning.SAFE
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "en"
