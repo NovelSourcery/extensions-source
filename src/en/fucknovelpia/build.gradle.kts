@@ -6,8 +6,8 @@ plugins {
 
 keiyoushi {
     name = "FUCKNOVELPIA"
-    versionCode = 12
-    contentWarning = ContentWarning.SAFE
+    versionCode = 13
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "en"
@@ -16,7 +16,6 @@ keiyoushi {
     }
 
     deeplink {
-        host("fucknovelpia.com")
         path("/novel/..*")
     }
 }
