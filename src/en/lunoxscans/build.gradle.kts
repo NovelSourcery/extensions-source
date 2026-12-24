@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Lunox Scans"
     versionCode = 14
-    contentWarning = ContentWarning.SAFE
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "en"

@@ -96,6 +96,7 @@ abstract class LunoxScans :
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host != baseUrl.toHttpUrl().host) return null
         val segments = url.pathSegments.filter { it.isNotEmpty() && it != "novels" }
         if (segments.firstOrNull() != "series") return null
         val slug = segments.getOrNull(1) ?: return null
