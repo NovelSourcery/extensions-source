@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Lunox Scans"
-    theme = "madaranovel"
-    versionCode = 2
-    contentWarning = ContentWarning.SAFE
+    versionCode = 14
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "en"
@@ -16,7 +15,6 @@ keiyoushi {
     }
 
     deeplink {
-        host("lunoxscans.com")
         path("/series/..*")
     }
 }
