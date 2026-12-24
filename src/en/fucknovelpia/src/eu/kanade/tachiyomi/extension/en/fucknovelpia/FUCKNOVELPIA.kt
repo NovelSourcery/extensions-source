@@ -13,22 +13,21 @@ import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.SlugPath
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
-import keiyoushi.utils.setNameWithoutNumber
-import keiyoushi.utils.tryParseDate
+import keiyoushi.utils.setAltTitles
+import keiyoushi.utils.textOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
 @Source
@@ -36,75 +35,32 @@ abstract class FUCKNOVELPIA :
     KeiSource(),
     NovelSource {
 
-    override val supportsLatest = false
-
-    private var cachedTotalPages: Int = 0
-
     /** [SManga.url] is stored as the bare slug under `/novel/`; a stored value starting with
      * "/" is a pre-existing full-path entry and is resolved unchanged. */
     private val mangaPath = SlugPath("/novel/")
 
-    // ======================== Popular ========================
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchNovels(page, sort = "popular")
 
-    private fun buildPopularMangaRequest(page: Int): Request = Request.Builder().url("$baseUrl/?page=$page").headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchNovels(page, sort = "updated")
 
-    override suspend fun getPopularMangaList(page: Int): MangasPage {
-        val popularRequest = buildPopularMangaRequest(page)
-        val document = client.get(popularRequest.url, popularRequest.headers, Fetch.DOCUMENT).asJsoup()
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = fetchNovels(page, query = query.trim(), filters = filters)
 
-        parseTotalPages(document)
-
-        val novels = document.select("div.card").mapNotNull { parseNovelCard(it) }
-        val hasNextPage = hasNextPage(document)
-
-        return MangasPage(novels, hasNextPage)
-    }
-
-    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
-
-    // ======================== Search ========================
-
-    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        var request: Request? = null
-
-        val url = buildString {
-            append("$baseUrl/?page=$page")
-
-            if (query.isNotBlank()) {
-                append("&q=${java.net.URLEncoder.encode(query, "UTF-8")}")
-            }
-
-            filters.forEach { filter ->
-                when (filter) {
-                    is TagFilter -> {
-                        val tags = filter.state.split(",")
-                            .map { it.trim().lowercase() }
-                            .filter { it.isNotEmpty() }
-                        tags.forEach { tag ->
-                            append("&tags[]=$tag")
-                        }
-                    }
-
-                    is InversePaginationFilter -> {
-                        if (filter.state && cachedTotalPages > 0) {
-                            // Calculate inverse page
-                            val inversePage = cachedTotalPages - page + 1
-                            if (inversePage > 0) {
-                                request = Request.Builder().url(toString().replace("page=$page", "page=$inversePage")).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
-                            }
-                        }
-                    }
-
-                    else -> {}
-                }
+    private suspend fun fetchNovels(page: Int, sort: String = "", query: String = "", filters: FilterList = FilterList()): MangasPage {
+        val url = "$baseUrl/search.php".toHttpUrl().newBuilder().apply {
+            addQueryParameter("q", query)
+            if (sort.isNotEmpty()) addQueryParameter("sort", sort)
+            filters.filterIsInstance<UrlFilter>().forEach { it.addTo(this) }
+            addQueryParameter("page", page.toString())
+        }.build()
+        val document = client.get(url, headers, Fetch.DOCUMENT).asJsoup()
+        val novels = document.select(".card-book > a").map { card ->
+            SManga.create().apply {
+                this.url = mangaPath.slug(card.attr("href"))
+                title = card.selectFirst(".book__title")!!.text()
+                thumbnailUrl = card.selectFirst("img")?.absUrl("src")
             }
         }
-
-        val effectiveRequest = request ?: Request.Builder().url(url).headers(headers).cacheControl(DEFAULT_CACHE_CONTROL).build()
-        val document = client.get(effectiveRequest.url, effectiveRequest.headers, Fetch.DOCUMENT).asJsoup()
-        parseTotalPages(document)
-        val novels = document.select("div.card").mapNotNull { parseNovelCard(it) }
-        return MangasPage(novels, hasNextPage(document))
+        return MangasPage(novels, document.selectFirst("a[rel=next]") != null)
     }
 
     // ======================== Details + Chapters ========================
@@ -121,87 +77,38 @@ abstract class FUCKNOVELPIA :
         val document = client.get(detailsRequest.url, detailsRequest.headers, Fetch.DOCUMENT).asJsoup()
 
         val updatedManga = if (fetchDetails) parseMangaDetails(document) else manga
-        val updatedChapters = if (fetchChapters) keepStoredUrls(parseChapterList(document), chapters) else chapters
+        val updatedChapters = if (fetchChapters) keepStoredUrls(fetchChapterList(document), chapters) else chapters
 
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
     private fun parseMangaDetails(document: Document): SManga = SManga.create().apply {
-        // Title - Try multiple selectors
-        title = document.selectFirst("h1")?.text()
-            ?: document.selectFirst("strong.book-title")?.text()
-            ?: ""
-
-        // Cover image
-        thumbnailUrl = document.selectFirst("div.cover")?.let { cover ->
-            // Check for img tag first
-            cover.selectFirst("img")?.attr("src")?.let { imgSrc ->
-                if (imgSrc.startsWith("http")) imgSrc else "$baseUrl$imgSrc"
-            } ?: cover.attr("style")?.let { style ->
-                extractCoverUrl(style)
-            }
-        }
-
-        // Description
-        description = document.select("section.description-box .description, section.box.description-box .description, div.description")
-            .firstOrNull()?.text() ?: ""
-
-        // Tags/Genres
-        genre = document.select("div.tags a, .tags-box a")
-            .mapNotNull { it.text() }
-            .filter { it.isNotEmpty() }
-            .joinToString()
-
-        // Author
-        author = document.selectFirst("ul.info-list li:contains(Author)")?.let {
-            it.text().replace("Author:", "").trim()
-        }
-
-        // Status
-        val statusText = document.selectFirst("ul.info-list li:contains(Status)")?.text()?.lowercase() ?: ""
-        status = when {
-            statusText.contains("completed") -> SManga.Status.COMPLETED
-            statusText.contains("ongoing") -> SManga.Status.ONGOING
+        initialized = true
+        title = document.selectFirst("h1.novel-title")!!.text()
+        thumbnailUrl = document.selectFirst(".novel-hero__cover img")?.absUrl("src")
+        author = document.select(".novel-by a").eachText().joinToString().ifEmpty { null }
+        genre = document.select(".novel-tags a").eachText().map { it.removePrefix("#") }
+            .distinctBy { it.lowercase() }.joinToString().ifEmpty { null }
+        status = when (document.selectFirst(".status-badge")?.text()?.lowercase()) {
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped" -> SManga.Status.CANCELLED
             else -> SManga.Status.UNKNOWN
         }
+
+        val altTitles = listOfNotNull(document.selectFirst(".novel-alt")?.textOrNull())
+        if (altTitles.isNotEmpty()) setAltTitles(altTitles)
+        description = MarkdownDescription.Builder()
+            .description(document.selectFirst(".novel-desc-clamp"))
+            .altTitles(altTitles)
+            .build()
     }
 
-    private fun parseChapterList(document: Document): List<SChapter> {
-        val chapters = mutableListOf<SChapter>()
-
-        // Try multiple chapter list selectors
-        document.select("ul.chapter-list li, section.chapters-box ul li, div.chapter-list div.chapter-item").forEach { item ->
-            val link = item.selectFirst("a") ?: return@forEach
-
-            // Extract chapter number from various possible attributes/text
-            val chapterNum = item.attr("data-ch").toIntOrNull()
-                ?: link.attr("data-ch").toIntOrNull()
-                ?: link.text().replace(Regex("[^0-9]"), "").toIntOrNull()
-                ?: chapters.size + 1
-
-            val chapterUrl = link.attr("href").let { href ->
-                when {
-                    href.startsWith("http") -> href.replace(baseUrl, "")
-                    href.startsWith("/") -> href
-                    else -> "/$href"
-                }
-            }
-
-            chapters.add(
-                SChapter.create().apply {
-                    url = chapterPathRegex.find(chapterUrl)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: chapterUrl
-                    chapterNumber = chapterNum.toFloat()
-                    setNameWithoutNumber(link.text())
-
-                    // Try to get date if available
-                    item.selectFirst("span.date, time")?.text()?.let { dateStr ->
-                        dateUpload = parseDate(dateStr)
-                    }
-                },
-            )
-        }
-
-        return chapters.reversed()
+    private suspend fun fetchChapterList(document: Document): List<SChapter> {
+        val hash = document.selectFirst("[data-novel-hash]")!!.attr("data-novel-hash")
+        return client.get("$baseUrl/v2/api_chapter_list.php?hash=$hash", headers, Fetch.XHR)
+            .parseAs<ChapterListDto>().chapters.map { it.toSChapter(hash) }.asReversed()
     }
 
     // Reusing the stored url makes the app update existing chapters in place, keeping their history.
@@ -265,7 +172,7 @@ abstract class FUCKNOVELPIA :
         }
         val document = Jsoup.parse(html, url)
 
-        val contentContainer = document.selectFirst(CONTENT_SELECTOR) ?: return ""
+        val contentContainer = document.selectFirst(CONTENT_SELECTOR) ?: throw Exception("Chapter content not found")
 
         // Remove unwanted elements that are not part of the novel content
         contentContainer.select(
@@ -306,89 +213,29 @@ abstract class FUCKNOVELPIA :
     // ======================== Filters ========================
 
     override fun getFilterList(data: JsonElement?): FilterList = FilterList(
-        Filter.Header("Enter tags separated by commas"),
-        TagFilter("Tags"),
-        Filter.Separator(),
-        InversePaginationFilter("Inverse Pagination (newest first)"),
+        SortFilter(),
+        StatusFilter(),
+        GenreModeFilter(),
+        GenreFilter(),
+        Filter.Header("Separate tags with commas, put - before a tag to exclude it"),
+        TagFilter(),
+        CountryFilter(),
+        SearchInFilter(),
+        TextFilter("Author", "author"),
+        TextFilter("Translator group", "translator_group"),
+        TextFilter("Uploader", "uploader"),
+        TextFilter("Minimum chapters", "chapters_min"),
+        TextFilter("Maximum chapters", "chapters_max"),
+        LetterFilter(),
+        LowQualityFilter(),
+        ImagesFilter(),
     )
-
-    class TagFilter(name: String) : Filter.Text(name)
-    class InversePaginationFilter(name: String) : Filter.CheckBox(name, false)
 
     // ======================== Helpers ========================
 
-    private fun parseNovelCard(card: Element): SManga? {
-        val link = card.selectFirst("a.card-link") ?: return null
-        val href = link.attr("href")
-
-        return SManga.create().apply {
-            val relativeUrl = when {
-                href.startsWith("http") -> href.replace(baseUrl, "")
-                href.startsWith("/") -> href
-                else -> "/$href"
-            }
-            url = mangaPath.slug(relativeUrl)
-
-            // Title from strong.book-title
-            title = card.selectFirst("strong.book-title")?.text() ?: ""
-
-            // Cover handling
-            val coverDiv = card.selectFirst("div.cover")
-            thumbnailUrl = coverDiv?.let { cover ->
-                // Check for img tag first
-                cover.selectFirst("img")?.attr("src")?.let { imgSrc ->
-                    if (imgSrc.startsWith("http")) imgSrc else "$baseUrl$imgSrc"
-                } ?: cover.attr("style")?.let { style ->
-                    extractCoverUrl(style)
-                }
-            }
-
-            // Tags
-            genre = card.select("div.tags a")
-                .mapNotNull { it.text() }
-                .filter { it.isNotEmpty() }
-                .joinToString()
-
-            // Check if it has image chapters
-            val hasImageChapters = card.select("span.book-flag.image-chapters").isNotEmpty()
-            if (hasImageChapters) {
-                // Add flag to description or status
-                description = "Contains image chapters"
-            }
-        }
-    }
-
     private val chapterPathRegex = Regex("""chapter\.php\?hash=([0-9a-f]+)&ch=(\w+)""")
 
-    private fun extractCoverUrl(style: String): String? {
-        val match = Regex("""url\(['"]?([^)'"]+)['"]?\)""").find(style)
-        val path = match?.groupValues?.getOrNull(1) ?: return null
-
-        return when {
-            path.startsWith("http") -> path
-            path.startsWith("//") -> "https:$path"
-            path.startsWith("/") -> "$baseUrl$path"
-            else -> "$baseUrl/$path"
-        }
-    }
-
-    private fun parseTotalPages(document: Document) {
-        val paginationLinks = document.select("div.pagination a")
-        if (paginationLinks.isNotEmpty()) {
-            val maxPage = paginationLinks.mapNotNull { it.text().toIntOrNull() }.maxOrNull() ?: 1
-            cachedTotalPages = maxPage
-        }
-    }
-
-    private fun hasNextPage(document: Document): Boolean {
-        val currentPage = document.selectFirst("div.pagination a.active")?.text()?.toIntOrNull() ?: 1
-        return currentPage < cachedTotalPages
-    }
-
     companion object {
-        private val DATE_FORMATS = listOf("yyyy-MM-dd", "MM/dd/yyyy", "dd MMM yyyy").map { DateTimeFormatter.ofPattern(it, Locale.US) }
         private const val CONTENT_SELECTOR = "div.reader, div.chapter-content, div.content, div.chapter-body"
     }
-
-    private fun parseDate(dateStr: String): Long = DATE_FORMATS.firstNotNullOfOrNull { format -> format.tryParseDate(dateStr).takeIf { it != 0L } } ?: 0L
 }
