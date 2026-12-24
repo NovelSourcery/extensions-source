@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import kotlin.time.Duration.Companion.seconds
 
 @Source
@@ -72,7 +72,7 @@ abstract class TheNovel :
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (url.pathSegments.firstOrNull() != "novel") return null
+        if (url.host != baseUrl.toHttpUrl().host || url.pathSegments.firstOrNull() != "novel") return null
         val slug = url.pathSegments.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return null
         return fetchNovel(slug).toSManga(baseUrl)
     }
@@ -109,11 +109,9 @@ abstract class TheNovel :
             .extractNextJs<ChapterPageDto>()?.initialChapterData?.content
         if (text.isNullOrBlank()) throw Exception("TheNovel has no text for this chapter")
         if (!HTML_TAG.containsMatchIn(text)) {
-            return text.lines().filter { it.isNotBlank() }.joinToString("") { "<p>${it.trim()}</p>" }
+            return text.lines().filter { it.isNotBlank() }.joinToString("") { Element("p").text(it.trim()).outerHtml() }
         }
-        val content = Jsoup.parseBodyFragment(text, baseUrl).body()
-        content.select("script, style, noscript, ins, iframe, button, form").remove()
-        return content.html()
+        return text
     }
 
     companion object {
