@@ -17,13 +17,14 @@ import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.setAltTitles
 import keiyoushi.utils.setNameWithoutNumber
+import keiyoushi.utils.tryParse
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import java.time.OffsetDateTime
+import kotlin.time.Instant
 
 // Blogger site. A novel is a post labelled "Series" plus its own numeric label; its chapters are the
 // other posts carrying that numeric label. The feeds only hold summaries, so details and text come from the pages.
@@ -34,22 +35,25 @@ abstract class ZeusTranslations :
 
     override val supportsLatest = true
 
-    override suspend fun getPopularMangaList(page: Int): MangasPage = seriesPage(page, null, "published", emptyList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = seriesPage(page, null, "published")
 
-    override suspend fun getLatestMangaList(page: Int): MangasPage = seriesPage(page, null, "updated", emptyList())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = seriesPage(page, null, "updated")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val labels = buildList {
             filters.filterIsInstance<TypeFilter>().firstOrNull()?.let { TYPE_LABELS[it.state] }?.let(::add)
             if (filters.filterIsInstance<CompletedFilter>().firstOrNull()?.state == true) add(COMPLETED_LABEL)
         }
-        return seriesPage(page, query.trim().ifEmpty { null }, "published", labels)
+        val text = query.trim()
+        if (text.isEmpty()) return seriesPage(page, null, "published", labels)
+        // A text search ignores the label path, but label: terms in the query are applied
+        val search = (listOf(SERIES_LABEL) + labels).joinToString(" ") { "label:\"$it\"" } + " " + text
+        return seriesPage(page, search, "published")
     }
 
-    private suspend fun seriesPage(page: Int, query: String?, order: String, labels: List<String>): MangasPage {
-        val url = "$baseUrl/feeds/posts/summary/-/".toHttpUrl().newBuilder()
-            .addPathSegment(SERIES_LABEL)
-            .apply { labels.forEach { addPathSegment(it) } }
+    private suspend fun seriesPage(page: Int, query: String?, order: String, labels: List<String> = emptyList()): MangasPage {
+        val url = "$baseUrl/feeds/posts/summary".toHttpUrl().newBuilder()
+            .apply { if (query == null) (listOf("-", SERIES_LABEL) + labels).forEach { addPathSegment(it) } }
             .addQueryParameter("alt", "json")
             .addQueryParameter("orderby", order)
             .addQueryParameter("max-results", PAGE_SIZE.toString())
@@ -57,7 +61,6 @@ abstract class ZeusTranslations :
             .apply { query?.let { addQueryParameter("q", it) } }
             .build()
         val feed = client.get(url, headers, Fetch.XHR).parseAs<FeedDto>().feed
-        // a text search ignores the label path, so chapter posts come back too
         val mangas = feed.entry.orEmpty().filter { SERIES_LABEL in it.labels }.mapNotNull { entry ->
             val path = entry.path ?: return@mapNotNull null
             SManga.create().apply {
@@ -78,9 +81,10 @@ abstract class ZeusTranslations :
         }
         // A chapter page: find the series post of its label
         val label = seriesLabel(document) ?: return null
-        val series = labelFeed(listOf(SERIES_LABEL, label), 1, 1).entry?.firstOrNull()?.path ?: return null
-        val seriesDocument = client.get(series, headers, Fetch.DOCUMENT).asJsoup()
-        return parseDetails(seriesDocument, null).apply { setUrlWithoutDomain(series) }
+        val series = labelFeed(listOf(SERIES_LABEL, label), 1, 1).entry?.firstOrNull() ?: return null
+        val seriesUrl = series.path?.toHttpUrl()?.takeIf { it.host == url.host } ?: return null
+        val seriesDocument = client.get(seriesUrl.toString(), headers, Fetch.DOCUMENT).asJsoup()
+        return parseDetails(seriesDocument, series.labels).apply { setUrlWithoutDomain(seriesUrl.toString()) }
     }
 
     override suspend fun getMangaUpdate(
@@ -89,19 +93,24 @@ abstract class ZeusTranslations :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
+        if (!fetchDetails && !fetchChapters) return SMangaUpdate(manga, chapters)
         val document = client.get(getMangaUrl(manga), headers, Fetch.DOCUMENT).asJsoup()
         val label = seriesLabel(document) ?: throw Exception("Series label not found")
+        if (!fetchChapters) {
+            val labels = labelFeed(listOf(SERIES_LABEL, label), 1, 1).entry?.firstOrNull()?.labels.orEmpty()
+            return SMangaUpdate(parseDetails(document, labels).apply { url = manga.url }, chapters)
+        }
         val posts = labelPosts(label)
         val seriesLabels = posts.firstOrNull { SERIES_LABEL in it.labels }?.labels.orEmpty()
         return SMangaUpdate(
             if (fetchDetails) parseDetails(document, seriesLabels).apply { url = manga.url } else manga,
-            if (fetchChapters) parseChapters(posts) else chapters,
+            parseChapters(posts),
         )
     }
 
     private fun seriesLabel(document: Document): String? = document.select("[data-label]")
         .map { it.attr("data-label").trim() }
-        .firstOrNull { it.isNotEmpty() && it != SERIES_LABEL }
+        .firstOrNull { label -> label.isNotEmpty() && label.all { it.isDigit() } }
 
     private suspend fun labelFeed(labels: List<String>, start: Int, count: Int): FeedContentDto {
         val url = "$baseUrl/feeds/posts/summary/-/".toHttpUrl().newBuilder()
@@ -141,7 +150,7 @@ abstract class ZeusTranslations :
         author = authors.joinToString(", ").ifEmpty { null }
         setAltTitles(altNames)
         val links = document.select("#extra-info p").mapNotNull { p ->
-            val name = p.selectFirst("strong")?.text()?.trim() ?: return@mapNotNull null
+            val name = p.selectFirst("strong")?.text() ?: return@mapNotNull null
             val href = p.selectFirst("a[href]")?.attr("abs:href") ?: return@mapNotNull null
             name to href
         }
@@ -162,15 +171,15 @@ abstract class ZeusTranslations :
     // Newer posts: <p><strong>Name</strong><br/>line<br/>line</p>. Older posts: <div><span class="stext">Name</span><span>line</span></div>
     private fun extraInfo(document: Document): Map<String, List<String>> {
         val newer = document.select("#extra-info p").mapNotNull { p ->
-            val name = p.selectFirst("strong")?.text()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val name = p.selectFirst("strong")?.text()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val values = p.html().split(BR).drop(1)
-                .map { Jsoup.parseBodyFragment(it).text().trim() }
+                .map { Jsoup.parseBodyFragment(it).text() }
                 .filter { it.isNotEmpty() && it != "[ Link ]" }
             name to values
         }
         val older = document.select("#extra-info > div").mapNotNull { div ->
-            val name = div.selectFirst("span.stext")?.text()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            name to div.select("span:not(.stext)").map { it.text().trim() }.filter { it.isNotEmpty() }
+            val name = div.selectFirst("span.stext")?.text()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            name to div.select("span:not(.stext)").map { it.text() }.filter { it.isNotEmpty() }
         }
         return (newer + older).toMap()
     }
@@ -183,17 +192,16 @@ abstract class ZeusTranslations :
         .filter { SERIES_LABEL !in it.labels }
         .mapNotNull { entry ->
             val path = entry.path ?: return@mapNotNull null
-            val published = entry.published?.text?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
+            val published = Instant.tryParse(entry.published?.text)
             published to SChapter.create().apply {
                 setUrlWithoutDomain(path)
-                setNameWithoutNumber(entry.title?.text?.trim().orEmpty().ifEmpty { "Untitled" })
+                setNameWithoutNumber(entry.title?.text.orEmpty().trim().ifEmpty { "Untitled" })
                 dateUpload = published
             }
         }
-        // The site sorts by the chapter number in the title, then by publish date
-        .sortedWith(compareBy({ it.second.chapterNumber.takeIf { n -> n >= 0f } ?: Float.MAX_VALUE }, { it.first }))
+        // The site sorts by the chapter number in the title, then by publish date; unnumbered posts go first in reading order
+        .sortedWith(compareByDescending<Pair<Long, SChapter>> { it.second.chapterNumber.coerceAtLeast(-1f) }.thenByDescending { it.first })
         .map { it.second }
-        .reversed()
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(Page(0, getChapterUrl(chapter)))
 
@@ -202,7 +210,6 @@ abstract class ZeusTranslations :
         val url = if (page.url.startsWith("http")) page.url else baseUrl + page.url
         val content = client.get(url, headers, Fetch.DOCUMENT).asJsoup().selectFirst(".chapter-post__body")
             ?: throw Exception("Chapter content not found")
-        content.select("script, style, ins, a[name=more]").remove()
         return content.html()
     }
 

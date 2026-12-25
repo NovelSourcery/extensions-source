@@ -10,17 +10,17 @@ class FeedDto(
 
 @Serializable
 class FeedContentDto(
-    val entry: List<FeedEntryDto>? = null,
-    @SerialName("openSearch\$totalResults") val totalResults: TextDto? = null,
+    val entry: List<FeedEntryDto>?,
+    @SerialName("openSearch\$totalResults") val totalResults: TextDto?,
 )
 
 @Serializable
 class FeedEntryDto(
-    val title: TextDto? = null,
-    val published: TextDto? = null,
+    val title: TextDto?,
+    val published: TextDto?,
     private val link: List<FeedLinkDto> = emptyList(),
     private val category: List<FeedCategoryDto> = emptyList(),
-    @SerialName("media\$thumbnail") val thumbnail: FeedThumbnailDto? = null,
+    @SerialName("media\$thumbnail") val thumbnail: FeedThumbnailDto?,
 ) {
     val labels get() = category.map { it.term }
     val path get() = link.firstOrNull { it.rel == "alternate" }?.href
@@ -33,8 +33,8 @@ class TextDto(
 
 @Serializable
 class FeedLinkDto(
-    val rel: String? = null,
-    val href: String? = null,
+    val rel: String?,
+    val href: String?,
 )
 
 @Serializable
