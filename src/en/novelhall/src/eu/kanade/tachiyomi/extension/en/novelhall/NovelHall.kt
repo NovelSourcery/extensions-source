@@ -203,7 +203,9 @@ abstract class NovelHall :
     private fun parseMangaDetails(document: org.jsoup.nodes.Document, response: Response): SManga = SManga.create().apply {
         url = mangaPathTemplate.slug(response.request.url.encodedPath)
 
-        title = document.selectFirst(".book-info > h1")?.text() ?: "Untitled"
+        title = document.selectFirst(".book-info h1")?.text()?.takeIf { it.isNotBlank() }
+            ?: document.selectFirst("meta[property=og:title]")?.attr("content")?.substringBeforeLast(" - Novelhall")?.trim()?.takeIf { it.isNotBlank() }
+            ?: throw Exception("Novel title not found")
 
         thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
 
